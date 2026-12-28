@@ -1,0 +1,213 @@
+import { type ReactNode } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { BookOpen, Clock, Flag, TerminalSquare } from "lucide-react";
+import { DOMAINS, type DomainId } from "@/lib/exam/questions";
+import { useExam, useHydrated, type Session } from "@/lib/exam/store";
+
+const STUDY: Record<DomainId, string[]> = {
+  cni: [
+    "Install and configure CNI plugins",
+    "IPAM and pod CIDR allocation",
+    "ip, iptables, and tcpdump",
+    "Pod-to-pod and DNS connectivity",
+    "Multi-interface pods",
+  ],
+  svc: [
+    "ClusterIP, NodePort, headless, manual endpoints",
+    "kube-proxy and eBPF replacement",
+    "CoreDNS Corefile and stub domains",
+    "Broken selectors, ports, and readiness",
+    "Gateway and HTTPRoute",
+  ],
+  adv: [
+    "Inference-aware routing for LLM traffic",
+    "BGP and LoadBalancer advertisement",
+    "Egress gateways",
+    "Cluster mesh identity and ServiceExport",
+  ],
+  sec: [
+    "Default-deny NetworkPolicy, including DNS",
+    "Cilium L7 HTTP policy",
+    "WireGuard node encryption",
+    "Gateway TLS termination",
+    "STRICT mTLS and workload principals",
+  ],
+  obs: [
+    "Hubble flow logs and metric series",
+    "Traces that name the wrong upstream port",
+    "Readiness flaps hiding behind a 503",
+  ],
+};
+
+export function Lobby() {
+  const hydrated = useHydrated();
+  const session = useExam((state) => state.session);
+  const start = useExam((state) => state.start);
+  const navigate = useNavigate();
+  const shown: Session | null = hydrated ? session : null;
+
+  function begin(mode: "exam" | "practice") {
+    start(mode);
+    void navigate({ to: "/session" });
+  }
+
+  return (
+    <div className="min-h-screen bg-paper text-ink">
+      <header className="border-b border-steel bg-steel text-chrome-fg">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 md:px-8">
+          <p className="font-mono text-sm tracking-wide">CKNE Lab</p>
+          <p className="text-xs text-term-dim">unofficial · curriculum-aligned</p>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 py-8 md:px-8 md:py-12">
+        <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+          <div>
+            <p className="font-mono text-xs tracking-widest text-signal">PERFORMANCE EXAM</p>
+            <h1 className="mt-3 max-w-xl text-4xl font-semibold leading-tight tracking-tight md:text-6xl">
+              Certified Kubernetes Network Engineer
+            </h1>
+            <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted">
+              Twenty weighted tasks, two clusters, and a two-hour clock. Work the way the proctored
+              desktop works: read the task, switch context, edit the live objects, and use the reference
+              only when you need the API.
+            </p>
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => begin("exam")}
+                className="bg-signal px-5 py-3 text-base font-semibold text-signal-ink"
+              >
+                Start 120-minute exam
+              </button>
+              <button
+                type="button"
+                onClick={() => begin("practice")}
+                className="border border-steel bg-paper px-5 py-3 text-base font-semibold text-steel"
+              >
+                Practice, untimed
+              </button>
+            </div>
+            {shown && (
+              <p className="mt-4 text-sm">
+                <Link to="/session" className="font-semibold text-signal underline">
+                  Resume {shown.mode === "exam" ? "exam" : "practice"}
+                </Link>
+                <span className="text-muted"> · task {shown.qIndex + 1} of 20</span>
+              </p>
+            )}
+            <p className="mt-6 max-w-xl text-sm leading-relaxed text-muted">
+              Pass mark in this lab is 66/100, the same bar as the other CNCF performance exams. Confirm
+              the official CKNE cut score before exam day. A task scores only when every check passes.
+            </p>
+          </div>
+
+          <aside className="border border-rule bg-paper-2">
+            <div className="grid grid-cols-3 border-b border-rule">
+              <Stat k="Tasks" v="20" />
+              <Stat k="Minutes" v="120" />
+              <Stat k="Clusters" v="2" />
+            </div>
+            <ol className="divide-y divide-rule">
+              {DOMAINS.map((domain) => (
+                <li key={domain.id} className="px-4 py-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="font-medium">{domain.name}</p>
+                    <p className="font-mono text-sm text-muted">{domain.weight}%</p>
+                  </div>
+                  <div className="mt-2 h-1.5 bg-rule">
+                    <div className="h-full bg-steel" style={{ width: `${(domain.weight / 25) * 100}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </aside>
+        </div>
+
+        <section className="mt-14 grid gap-4 md:grid-cols-3">
+          <Feature
+            icon={<TerminalSquare aria-hidden />}
+            title="Shell, not a quiz"
+            body="kubectl get, apply, patch, annotate, and edit run against two simulated clusters. Heredocs, --context, and k all work."
+          />
+          <Feature
+            icon={<BookOpen aria-hidden />}
+            title="Docs beside the task"
+            body="A short reference for the APIs these tasks use: Gateway, Cilium, CoreDNS, Multus, NetworkPolicy, Istio identity."
+          />
+          <Feature
+            icon={<Flag aria-hidden />}
+            title="Flag, then score"
+            body="Flag a task and move on. The exam hides the solution until you end or the clock does. Practice can grade one task at a time."
+          />
+        </section>
+
+        <section className="mt-14">
+          <div className="flex items-end justify-between gap-4">
+            <h2 className="text-2xl font-semibold tracking-tight">What the curriculum actually lists</h2>
+            <Clock className="hidden text-muted md:block" aria-hidden />
+          </div>
+          <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
+            Tasks are original scenarios mapped to the CNCF CKNE domains — Core Infrastructure and CNI,
+            Service Networking and DNS, Advanced Traffic Management, Network Security and Policy, and
+            Observability. They are not copies of killer.sh, sailor.sh, or the live exam.
+          </p>
+          <div className="mt-6 grid gap-4 md:grid-cols-2">
+            {DOMAINS.map((domain) => (
+              <article key={domain.id} className="border border-rule p-4">
+                <h3 className="font-semibold">
+                  {domain.name}
+                  <span className="ml-2 font-mono text-sm font-normal text-muted">{domain.weight}%</span>
+                </h3>
+                <ul className="mt-3 space-y-1 text-sm leading-relaxed text-muted">
+                  {STUDY[domain.id].map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="mt-14 border border-rule bg-paper-2 p-4 md:p-6">
+          <h2 className="text-xl font-semibold">Before the first task</h2>
+          <pre className="mt-4 overflow-x-auto font-mono text-sm leading-relaxed text-ink">{`kubectl config use-context cluster1
+cat > /tmp/obj.yaml <<'EOF'
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notes
+  namespace: default
+data:
+  ok: "yes"
+EOF
+kubectl apply -f /tmp/obj.yaml`}</pre>
+          <p className="mt-4 max-w-3xl text-sm leading-relaxed text-muted">
+            The clusters are simulated in this browser so every manifest can be graded immediately. There
+            is no kubelet behind the prompt. On the real exam the same commands hit a remote cluster, and
+            paste is often Ctrl+Shift+C / Ctrl+Shift+V inside the remote terminal. Here, ordinary paste works.
+          </p>
+        </section>
+      </main>
+    </div>
+  );
+}
+
+function Stat({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="px-4 py-4">
+      <p className="font-mono text-2xl font-medium">{v}</p>
+      <p className="text-xs tracking-wide text-muted">{k}</p>
+    </div>
+  );
+}
+
+function Feature({ icon, title, body }: { icon: ReactNode; title: string; body: string }) {
+  return (
+    <article className="border border-rule p-4">
+      <div className="text-steel">{icon}</div>
+      <h2 className="mt-3 font-semibold">{title}</h2>
+      <p className="mt-2 text-sm leading-relaxed text-muted">{body}</p>
+    </article>
+  );
+}
