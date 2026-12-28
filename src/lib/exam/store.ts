@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import type { GradeReport } from "./local/grade";
 import type { Shell } from "../sim/model";
 import { createShell } from "../sim/seed";
 
@@ -17,6 +18,7 @@ export type Session = {
   deadline: number | null;
   endedAt: number | null;
   checkedAt: number | null;
+  localReport: GradeReport | null;
   qIndex: number;
   flags: number[];
   notes: string;
@@ -55,6 +57,7 @@ export const useExam = create<Store>()(
             deadline: mode === "exam" ? startedAt + EXAM_MS : null,
             endedAt: null,
             checkedAt: null,
+            localReport: null,
             qIndex: 0,
             flags: [],
             notes: "",

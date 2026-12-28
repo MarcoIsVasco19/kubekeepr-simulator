@@ -55,7 +55,9 @@ kubectl --context cluster1 -n edge create secret tls shop-tls \
   --key=local/workspace/opt/course/18/tls.key
 ```
 
-Grade from the CLI or from the lab UI. In the lobby, choose **Local clusters**, then **Check my cluster**. The button calls a server route that runs a fixed list of `kubectl get` calls — it does not accept a shell command — and loads the result into the same `World` the simulator grades.
+Grade from the CLI or from the lab UI. In the lobby, choose **Local clusters**, then **Check my cluster**. The button calls a server route that runs a fixed list of `kubectl get` calls — it does not accept a shell command — grades them with the same checks, and returns only the score and per-task results. Cluster objects and Secrets stay on the server.
+
+`npm run dev` can grade a kubeconfig on the machine running the server. A production server does not, unless you set `CKNE_LOCAL=1` in that server's environment. Leave it unset on any deploy that should not read a kubeconfig.
 
 ```bash
 npm run local:down

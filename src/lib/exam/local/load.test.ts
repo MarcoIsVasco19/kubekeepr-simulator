@@ -9,6 +9,7 @@ import { NODE_ALIAS_LABEL } from "../../sim/nodes.ts";
 import { createShell } from "../../sim/seed.ts";
 import { questions } from "../questions.ts";
 import { gradeWorld } from "./grade.ts";
+import { LOCAL_GRADE_DISABLED, localGradingEnabled, runLocalGrade } from "./live-grade.ts";
 import { worldFromClusterObjects } from "./load.ts";
 import { materializeWorkspace } from "./materialize.ts";
 import { labNamespaces, seedManifest, seedObjects } from "./manifests.ts";
@@ -164,6 +165,45 @@ test("seed manifests are safe to apply on kind and minikube", () => {
   assert.equal(namespaces.includes("kube-system"), false);
   const upf = seedObjects("cluster1").find((obj) => obj.kind === "Pod" && obj.metadata.name === "upf");
   assert.equal(upf?.spec?.nodeName, undefined);
+});
+
+test("production grading stays off unless CKNE_LOCAL=1", async () => {
+  assert.equal(localGradingEnabled({ NODE_ENV: "production" }), false);
+  assert.equal(localGradingEnabled({ NODE_ENV: "production", CKNE_LOCAL: "0" }), false);
+  assert.equal(localGradingEnabled({ NODE_ENV: "production", CKNE_LOCAL: "1" }), true);
+  assert.equal(localGradingEnabled({ NODE_ENV: "development" }), true);
+
+  let loaded = false;
+  const blocked = await runLocalGrade({ NODE_ENV: "production" }, async () => {
+    loaded = true;
+    return createShell().world;
+  });
+  assert.equal(loaded, false);
+  assert.equal(blocked.ok, false);
+  if (!blocked.ok) assert.equal(blocked.error, LOCAL_GRADE_DISABLED);
+});
+
+test("a live grade returns the report and not cluster objects or secrets", async () => {
+  const shell = createShell();
+  shell.world.clusters.cluster1.objects.push({
+    apiVersion: "v1",
+    kind: "Secret",
+    type: "kubernetes.io/tls",
+    metadata: { name: "shop-tls", namespace: "edge" },
+    stringData: { "tls.crt": "CKNELAB-SHOP-CERT", "tls.key": "CKNELAB-SHOP-KEY" },
+    data: { "tls.crt": "Q0tORUxBQi1TSE9QLUNFUlQ=" },
+  });
+  const response = await runLocalGrade({ NODE_ENV: "production", CKNE_LOCAL: "1" }, async () => shell.world);
+  assert.equal(response.ok, true);
+  if (!response.ok) return;
+  assert.deepEqual(Object.keys(response).sort(), ["ok", "report"]);
+  assert.equal(response.report.tasks.length, 20);
+  const encoded = JSON.stringify(response);
+  assert.equal(encoded.includes("CKNELAB-SHOP-CERT"), false);
+  assert.equal(encoded.includes("CKNELAB-SHOP-KEY"), false);
+  assert.equal(encoded.includes("stringData"), false);
+  assert.equal(encoded.includes("\"kind\""), false);
+  assert.equal("world" in response, false);
 });
 
 test("evidence files materialize under local/workspace/opt/course", () => {

@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { BookOpen, ChevronLeft, ChevronRight, Flag, StickyNote, TerminalSquare } from "lucide-react";
 import { applyManifestText, execLine, execScript, interrupt, promptFor, writeEditedFile } from "@/lib/sim/engine";
-import type { EditRequest, World } from "@/lib/sim/model";
+import type { EditRequest } from "@/lib/sim/model";
 import { docs } from "@/lib/exam/docs";
 import { gradeLocalClusters } from "@/lib/exam/grade-local";
+import type { GradeReport } from "@/lib/exam/local/grade";
 import { DOMAINS, questions } from "@/lib/exam/questions";
 import { PASS_MARK, domainEarned, earned, roundScore, totalEarned } from "@/lib/exam/score";
 import { sessionRuntime, useExam, type Line, type Session } from "@/lib/exam/store";
@@ -42,9 +43,10 @@ export function SessionView({ session }: { session: Session }) {
   const ended = session.endedAt !== null;
   const locked = ended && session.mode === "exam";
   const isLocal = sessionRuntime(session) === "local";
-  const gradedLive = !isLocal || typeof session.checkedAt === "number";
+  const localReport = session.localReport ?? null;
+  const gradedLive = !isLocal || localReport !== null;
 
-  async function pullCluster(): Promise<World | null> {
+  async function pullCluster(): Promise<GradeReport | null> {
     setChecking(true);
     setClusterError(null);
     try {
@@ -53,7 +55,7 @@ export function SessionView({ session }: { session: Session }) {
         setClusterError(result.error || "Could not read the local clusters");
         return null;
       }
-      return JSON.parse(result.worldJson) as World;
+      return result.report;
     } catch (error) {
       setClusterError(error instanceof Error ? error.message : "Could not read the local clusters");
       return null;
@@ -63,19 +65,20 @@ export function SessionView({ session }: { session: Session }) {
   }
 
   async function checkCluster() {
-    const world = await pullCluster();
-    if (!world) return;
+    const report = await pullCluster();
+    if (!report) return;
     update((state) => ({
       ...state,
       checkedAt: Date.now(),
-      shell: { ...state.shell, world },
+      localReport: report,
     }));
   }
 
-  const grades = useMemo(
-    () => questions.map((item) => item.grade(session.shell)),
-    [session.shell],
-  );
+  const grades = useMemo(() => {
+    if (!isLocal) return questions.map((item) => item.grade(session.shell));
+    const byId = new Map(localReport?.tasks.map((task) => [task.id, task.checks]) ?? []);
+    return questions.map((item) => byId.get(item.id) ?? []);
+  }, [isLocal, localReport, session.shell]);
   const score = roundScore(totalEarned(grades));
 
   useEffect(() => {
@@ -152,8 +155,8 @@ export function SessionView({ session }: { session: Session }) {
 
   async function endSession() {
     if (isLocal) {
-      const world = await pullCluster();
-      if (!world) {
+      const report = await pullCluster();
+      if (!report) {
         setConfirm(false);
         return;
       }
@@ -162,7 +165,7 @@ export function SessionView({ session }: { session: Session }) {
         ...state,
         checkedAt: stamped,
         endedAt: stamped,
-        shell: { ...state.shell, world },
+        localReport: report,
       }));
       setConfirm(false);
       return;
