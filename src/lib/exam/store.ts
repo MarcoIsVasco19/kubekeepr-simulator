@@ -8,11 +8,15 @@ export const EXAM_MS = 120 * 60 * 1000;
 
 export type Line = { stream: "cmd" | "out" | "err"; text: string };
 
+export type Runtime = "sim" | "local";
+
 export type Session = {
   mode: "exam" | "practice";
+  runtime: Runtime;
   startedAt: number;
   deadline: number | null;
   endedAt: number | null;
+  checkedAt: number | null;
   qIndex: number;
   flags: number[];
   notes: string;
@@ -20,9 +24,13 @@ export type Session = {
   shell: Shell;
 };
 
+export function sessionRuntime(session: Session): Runtime {
+  return session.runtime === "local" ? "local" : "sim";
+}
+
 type Store = {
   session: Session | null;
-  start: (mode: Session["mode"]) => void;
+  start: (mode: Session["mode"], runtime?: Runtime) => void;
   abandon: () => void;
   update: (recipe: (session: Session) => Session) => void;
 };
@@ -37,21 +45,26 @@ export const useExam = create<Store>()(
   persist(
     (set) => ({
       session: null,
-      start: (mode) => {
+      start: (mode, runtime = "sim") => {
         const startedAt = Date.now();
         set({
           session: {
             mode,
+            runtime,
             startedAt,
             deadline: mode === "exam" ? startedAt + EXAM_MS : null,
             endedAt: null,
+            checkedAt: null,
             qIndex: 0,
             flags: [],
             notes: "",
             scroll: [
               {
                 stream: "out",
-                text: "CKNE lab workstation. k is kubectl. Contexts: cluster1, cluster2.\nEvidence for each task is under /opt/course/. Type help.",
+                text:
+                  runtime === "local"
+                    ? "Local clusters. Contexts cluster1 and cluster2. Evidence: local/workspace/opt/course.\nUse Check my cluster to grade the live objects."
+                    : "CKNE lab workstation. k is kubectl. Contexts: cluster1, cluster2.\nEvidence for each task is under /opt/course/. Type help.",
               },
             ],
             shell: createShell(),

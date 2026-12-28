@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { execScript } from "../../sim/engine.ts";
+import type { KubeObject } from "../../sim/model.ts";
+import { NODE_ALIAS_LABEL } from "../../sim/nodes.ts";
+import { createShell } from "../../sim/seed.ts";
+import { questions } from "../questions.ts";
+import { gradeWorld } from "./grade.ts";
+import { worldFromClusterObjects } from "./load.ts";
+import { materializeWorkspace } from "./materialize.ts";
+import { labNamespaces, seedManifest, seedObjects } from "./manifests.ts";
+import { GRADE_RESOURCES, isMissingResourceError, kubectlFailureMessage, kubectlGetArgs } from "./resources.ts";
+
+function objectsOf(shell: ReturnType<typeof createShell>, ctx: "cluster1" | "cluster2"): KubeObject[] {
+  return shell.world.clusters[ctx].objects;
+}
+
+test("kind and minikube node names map to node1–node3", () => {
+  const samples = [
+    ["cluster1-control-plane", "node1"],
+    ["cluster1-worker", "node2"],
+    ["cluster1-worker2", "node3"],
+    ["minikube", "node1"],
+    ["minikube-m02", "node2"],
+    ["minikube-m03", "node3"],
+  ] as const;
+  const raw = samples.map(([name, alias]) => ({
+    apiVersion: "v1",
+    kind: "Node",
+    metadata: {
+      name,
+      labels: { [NODE_ALIAS_LABEL]: alias, role: alias === "node2" ? "egress" : "worker" },
+    },
+  }));
+  const world = worldFromClusterObjects({ cluster1: raw, cluster2: [] });
+  const names = world.clusters.cluster1.objects.map((obj) => obj.metadata.name);
+  assert.deepEqual(names, ["node1", "node2", "node3", "node1", "node2", "node3"]);
+  for (const node2 of [world.clusters.cluster1.objects[1], world.clusters.cluster1.objects[4]]) {
+    assert.equal(node2.metadata.labels?.role, "egress");
+    assert.equal(node2.metadata.labels?.[NODE_ALIAS_LABEL], "node2");
+  }
+});
+
+test("secret data from kubectl is decoded into stringData", () => {
+  const crt = "-----BEGIN CERTIFICATE-----\nCKNELAB-SHOP-CERT\n-----END CERTIFICATE-----\n";
+  const world = worldFromClusterObjects({
+    cluster1: [
+      {
+        apiVersion: "v1",
+        kind: "Secret",
+        type: "kubernetes.io/tls",
+        metadata: { name: "shop-tls", namespace: "edge" },
+        data: { "tls.crt": Buffer.from(crt).toString("base64") },
+      },
+    ],
+    cluster2: [],
+  });
+  const secret = world.clusters.cluster1.objects[0];
+  assert.equal(secret.stringData?.["tls.crt"], crt);
+});
+
+test("kubectl reads are a fixed argument list", () => {
+  const args = kubectlGetArgs("cluster1", { resource: "ciliumnodes.cilium.io", namespaced: false });
+  assert.deepEqual(args, ["--context", "cluster1", "get", "ciliumnodes.cilium.io", "-o", "json"]);
+  const namespaced = GRADE_RESOURCES.find((query) => query.resource === "secrets");
+  assert.ok(namespaced);
+  const secretArgs = kubectlGetArgs("cluster2", namespaced);
+  assert.deepEqual(secretArgs, ["--context", "cluster2", "get", "secrets", "-o", "json", "--all-namespaces"]);
+  for (const query of GRADE_RESOURCES) {
+    const built = kubectlGetArgs("cluster1", query).join(" ");
+    assert.equal(built.includes(";") || built.includes("|") || built.includes("$"), false);
+  }
+});
+
+test("an empty kubectl stderr does not hide the spawn error", () => {
+  assert.equal(kubectlFailureMessage("", "spawn kubectl ENOENT"), "spawn kubectl ENOENT");
+  assert.equal(kubectlFailureMessage("connection refused", "ignored"), "connection refused");
+});
+
+test("a missing CRD is not a failed cluster read", () => {
+  assert.equal(
+    isMissingResourceError(`error: the server doesn't have a resource type "ciliumnodes"`),
+    true,
+  );
+  assert.equal(isMissingResourceError("The connection to the server was refused"), false);
+});
+
+test("fresh seed fails every task", () => {
+  const shell = createShell();
+  const report = gradeWorld(
+    worldFromClusterObjects({
+      cluster1: objectsOf(shell, "cluster1"),
+      cluster2: objectsOf(shell, "cluster2"),
+    }),
+  );
+  assert.equal(report.score, 0);
+  assert.equal(report.passed, false);
+  assert.equal(report.tasks.length, 20);
+  for (const task of report.tasks) {
+    assert.equal(task.earned, 0, task.title);
+  }
+});
+
+test("solved clusters pass after kind names and secret data are loaded back", () => {
+  let shell = createShell();
+  for (const question of questions) shell = execScript(shell, question.solution);
+  const renames: Record<string, string> = {
+    node1: "cluster1-control-plane",
+    node2: "cluster1-worker",
+    node3: "cluster1-worker2",
+  };
+  const disguise = (objects: KubeObject[]): KubeObject[] =>
+    objects.map((obj) => {
+      const copy = structuredClone(obj);
+      const renamed = renames[copy.metadata.name];
+      if ((copy.kind === "Node" || copy.kind === "CiliumNode") && renamed) {
+        copy.metadata = { ...copy.metadata, name: renamed };
+      }
+      if (copy.kind === "Secret" && copy.stringData) {
+        const data: Record<string, string> = {};
+        for (const [key, value] of Object.entries(copy.stringData)) {
+          data[key] = Buffer.from(value).toString("base64");
+        }
+        copy.data = data;
+        delete copy.stringData;
+      }
+      return copy;
+    });
+
+  const world = worldFromClusterObjects({
+    cluster1: disguise(objectsOf(shell, "cluster1")),
+    cluster2: disguise(objectsOf(shell, "cluster2")),
+  });
+  const node2 = world.clusters.cluster1.objects.find(
+    (obj) => obj.kind === "Node" && obj.metadata.labels?.[NODE_ALIAS_LABEL] === "node2",
+  );
+  assert.equal(node2?.metadata.name, "node2");
+  const report = gradeWorld(world);
+  const failed = report.tasks.filter((task) => task.earned !== task.weight);
+  assert.deepEqual(
+    failed.map((task) => `${task.title}: ${task.checks.filter((check) => !check.ok).map((check) => check.label).join(", ")}`),
+    [],
+  );
+  assert.equal(report.score, 100);
+  assert.equal(report.passed, true);
+});
+
+test("seed manifests are safe to apply on kind and minikube", () => {
+  const manifest = seedManifest("cluster1");
+  assert.equal(/^kind: Node$/m.test(manifest), false);
+  assert.equal(
+    seedObjects("cluster1").some((obj) => obj.kind === "Service" && obj.metadata.name === "kube-dns"),
+    false,
+  );
+  assert.equal(manifest.includes("nodeName:"), false);
+  assert.equal(manifest.includes("10.99.2.0/24"), true);
+  assert.equal(seedManifest("cluster2").includes("10.244.0.0/16"), true);
+  const namespaces = labNamespaces("cluster1");
+  assert.ok(namespaces.includes("shop"));
+  assert.ok(namespaces.includes("telco"));
+  assert.equal(namespaces.includes("kube-system"), false);
+  const upf = seedObjects("cluster1").find((obj) => obj.kind === "Pod" && obj.metadata.name === "upf");
+  assert.equal(upf?.spec?.nodeName, undefined);
+});
+
+test("evidence files materialize under local/workspace/opt/course", () => {
+  const root = mkdtempSync(join(tmpdir(), "ckne-workspace-"));
+  try {
+    const written = materializeWorkspace(root);
+    const crt = written.find((path) => path.endsWith("opt/course/18/tls.crt"));
+    const key = written.find((path) => path.endsWith("opt/course/18/tls.key"));
+    assert.ok(crt);
+    assert.ok(key);
+    assert.equal(crt.includes(`${join("local", "workspace", "opt", "course")}`), true);
+    assert.equal(readFileSync(crt, "utf8").includes("CKNELAB-SHOP-CERT"), true);
+    assert.equal(readFileSync(join(root, "local/workspace/opt/course/3/ip-route.txt"), "utf8").includes("10.99.2.0/24"), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

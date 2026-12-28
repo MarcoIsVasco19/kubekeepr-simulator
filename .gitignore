@@ -10,5 +10,6 @@ artifacts/
 .env.*
 *.log
 .DS_Store
+local/workspace/
 
 .node_modules.lock

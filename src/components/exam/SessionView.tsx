@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { BookOpen, ChevronLeft, ChevronRight, Flag, StickyNote, TerminalSquare } from "lucide-react";
 import { applyManifestText, execLine, execScript, interrupt, promptFor, writeEditedFile } from "@/lib/sim/engine";
-import type { EditRequest } from "@/lib/sim/model";
+import type { EditRequest, World } from "@/lib/sim/model";
 import { docs } from "@/lib/exam/docs";
+import { gradeLocalClusters } from "@/lib/exam/grade-local";
 import { DOMAINS, questions } from "@/lib/exam/questions";
 import { PASS_MARK, domainEarned, earned, roundScore, totalEarned } from "@/lib/exam/score";
-import { useExam, type Line, type Session } from "@/lib/exam/store";
+import { sessionRuntime, useExam, type Line, type Session } from "@/lib/exam/store";
 import { TerminalPane } from "./Terminal";
 
 type Tab = "task" | "shell" | "docs" | "notes" | "index";
@@ -34,10 +35,42 @@ export function SessionView({ session }: { session: Session }) {
   const [docId, setDocId] = useState(docs[0]?.id ?? "shell");
   const [docQuery, setDocQuery] = useState("");
   const [now, setNow] = useState(() => Date.now());
+  const [checking, setChecking] = useState(false);
+  const [clusterError, setClusterError] = useState<string | null>(null);
 
   const question = questions[session.qIndex] ?? questions[0];
   const ended = session.endedAt !== null;
   const locked = ended && session.mode === "exam";
+  const isLocal = sessionRuntime(session) === "local";
+  const gradedLive = !isLocal || typeof session.checkedAt === "number";
+
+  async function pullCluster(): Promise<World | null> {
+    setChecking(true);
+    setClusterError(null);
+    try {
+      const result = await gradeLocalClusters();
+      if (!result.ok) {
+        setClusterError(result.error || "Could not read the local clusters");
+        return null;
+      }
+      return JSON.parse(result.worldJson) as World;
+    } catch (error) {
+      setClusterError(error instanceof Error ? error.message : "Could not read the local clusters");
+      return null;
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function checkCluster() {
+    const world = await pullCluster();
+    if (!world) return;
+    update((state) => ({
+      ...state,
+      checkedAt: Date.now(),
+      shell: { ...state.shell, world },
+    }));
+  }
 
   const grades = useMemo(
     () => questions.map((item) => item.grade(session.shell)),
@@ -117,7 +150,23 @@ export function SessionView({ session }: { session: Session }) {
     setEditor(null);
   }
 
-  function endSession() {
+  async function endSession() {
+    if (isLocal) {
+      const world = await pullCluster();
+      if (!world) {
+        setConfirm(false);
+        return;
+      }
+      const stamped = Date.now();
+      update((state) => ({
+        ...state,
+        checkedAt: stamped,
+        endedAt: stamped,
+        shell: { ...state.shell, world },
+      }));
+      setConfirm(false);
+      return;
+    }
     update((state) => ({ ...state, endedAt: Date.now() }));
     setConfirm(false);
   }
@@ -171,13 +220,24 @@ export function SessionView({ session }: { session: Session }) {
         </Link>
         <p className="font-mono text-xs uppercase tracking-wider text-term-dim">
           {session.mode === "exam" ? "Exam" : "Practice"}
+          {isLocal ? " · local" : ""}
         </p>
         <p className="min-w-0 flex-1 truncate text-sm">
           {question.n}. {question.title}
           <span className="text-term-dim"> · {question.weight}%</span>
         </p>
-        {session.mode === "practice" && (
+        {session.mode === "practice" && gradedLive && (
           <p className="hidden font-mono text-sm text-term-dim md:block">{score}/100</p>
+        )}
+        {isLocal && (
+          <button
+            type="button"
+            className="hidden border border-chrome-fg px-3 py-2 text-sm font-semibold md:inline-block"
+            onClick={() => void checkCluster()}
+            disabled={checking}
+          >
+            {checking ? "Checking…" : "Check my cluster"}
+          </button>
         )}
         <p
           className={`font-mono text-sm tabular-nums ${urgent ? "text-signal" : "text-chrome-fg"}`}
@@ -189,13 +249,18 @@ export function SessionView({ session }: { session: Session }) {
           End
         </button>
       </header>
+      {isLocal && clusterError && (
+        <p className="bg-signal px-3 py-2 text-sm text-signal-ink" role="alert">
+          {clusterError}
+        </p>
+      )}
 
       <div className={`grid min-h-0 min-w-0 flex-1 md:grid-cols-[3.25rem_minmax(0,0.9fr)_minmax(0,1.15fr)] ${tab === "index" ? "hidden md:grid" : ""}`}>
         <nav className="hidden flex-col gap-1 overflow-y-auto border-r border-rule bg-paper-2 p-1 md:flex" aria-label="Tasks">
           {questions.map((item, index) => {
             const active = index === session.qIndex;
             const flagged = session.flags.includes(item.n);
-            const done = session.mode === "practice" && grades[index].every((check) => check.ok);
+            const done = gradedLive && session.mode === "practice" && grades[index].every((check) => check.ok);
             return (
               <button
                 key={item.id}
@@ -220,7 +285,7 @@ export function SessionView({ session }: { session: Session }) {
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">{question.title}</h1>
             <p className="mt-3 font-mono text-xs text-muted">context {question.context}</p>
             <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed">{question.prompt}</p>
-            {session.mode === "practice" && (
+            {session.mode === "practice" && gradedLive && (
               <div className="mt-6 border border-rule bg-paper-2 p-3">
                 <p className="text-sm font-semibold">This task</p>
                 <ul className="mt-2 space-y-1 text-sm">
@@ -230,10 +295,33 @@ export function SessionView({ session }: { session: Session }) {
                     </li>
                   ))}
                 </ul>
-                <button type="button" className="mt-3 text-sm font-semibold text-signal underline" onClick={applySolution}>
-                  Apply the solution
-                </button>
+                {!isLocal && (
+                  <button type="button" className="mt-3 text-sm font-semibold text-signal underline" onClick={applySolution}>
+                    Apply the solution
+                  </button>
+                )}
               </div>
+            )}
+            {isLocal && (
+              <button
+                type="button"
+                className="mt-6 bg-signal px-4 py-3 text-sm font-semibold text-signal-ink md:hidden"
+                onClick={() => void checkCluster()}
+                disabled={checking}
+              >
+                {checking ? "Checking…" : "Check my cluster"}
+              </button>
+            )}
+            {session.mode === "practice" && isLocal && !gradedLive && (
+              <p className="mt-4 text-sm leading-relaxed text-muted">
+                Check my cluster grades the live contexts. The browser shell is not connected in this mode.
+              </p>
+            )}
+            {session.mode === "practice" && isLocal && (
+              <details className="mt-4 border border-rule p-3">
+                <summary className="cursor-pointer text-sm font-semibold">Show the solution</summary>
+                <pre className="mt-3 overflow-x-auto font-mono text-xs leading-relaxed">{question.solution}</pre>
+              </details>
             )}
           </div>
           <div className="flex items-center gap-2 border-t border-rule px-3 py-2">
@@ -292,6 +380,11 @@ export function SessionView({ session }: { session: Session }) {
             onSaveEditor={saveEditor}
             onCancelEditor={() => setEditor(null)}
             onNotes={(notes) => update((state) => ({ ...state, notes }))}
+            isLocal={isLocal}
+            checking={checking}
+            clusterError={clusterError}
+            checkedAt={session.checkedAt}
+            onCheck={() => void checkCluster()}
           />
         </section>
       </div>
@@ -353,15 +446,17 @@ export function SessionView({ session }: { session: Session }) {
           <div className="w-full max-w-md border border-rule bg-paper p-5">
             <h2 className="text-xl font-semibold">End and score?</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted">
-              {session.mode === "exam"
-                ? "The clock stops. Solutions open after you end. You can start a clean attempt from the front page."
-                : "You'll get the full report. Practice can jump back into the same clusters afterwards."}
+              {isLocal
+                ? "Ending reads cluster1 and cluster2 with kubectl and scores that state. If the clusters cannot be read, you stay on this task."
+                : session.mode === "exam"
+                  ? "The clock stops. Solutions open after you end. You can start a clean attempt from the front page."
+                  : "You'll get the full report. Practice can jump back into the same clusters afterwards."}
             </p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
               <button type="button" className="px-4 py-3 text-sm" onClick={() => setConfirm(false)}>
                 Keep working
               </button>
-              <button type="button" className="bg-signal px-4 py-3 text-sm font-semibold text-signal-ink" onClick={endSession}>
+              <button type="button" className="bg-signal px-4 py-3 text-sm font-semibold text-signal-ink" onClick={() => void endSession()}>
                 End and score
               </button>
             </div>
@@ -387,6 +482,11 @@ function Workspace({
   onSaveEditor,
   onCancelEditor,
   onNotes,
+  isLocal,
+  checking,
+  clusterError,
+  checkedAt,
+  onCheck,
 }: {
   pane: "shell" | "docs" | "notes";
   session: Session;
@@ -402,10 +502,18 @@ function Workspace({
   onSaveEditor: (text: string) => void;
   onCancelEditor: () => void;
   onNotes: (notes: string) => void;
+  isLocal: boolean;
+  checking: boolean;
+  clusterError: string | null;
+  checkedAt: number | null;
+  onCheck: () => void;
 }) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {pane === "shell" && (
+      {pane === "shell" && isLocal && (
+        <LocalClusterPane checking={checking} error={clusterError} checkedAt={checkedAt} onCheck={onCheck} />
+      )}
+      {pane === "shell" && !isLocal && (
         <TerminalPane
           shell={session.shell}
           scroll={session.scroll}
@@ -459,6 +567,48 @@ function Workspace({
           />
         </label>
       )}
+    </div>
+  );
+}
+
+function LocalClusterPane({
+  checking,
+  error,
+  checkedAt,
+  onCheck,
+}: {
+  checking: boolean;
+  error: string | null;
+  checkedAt: number | null;
+  onCheck: () => void;
+}) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <h2 className="text-lg font-semibold">Your terminal, these contexts</h2>
+      <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted">
+        kubectl talks to contexts <span className="font-mono text-ink">cluster1</span> and{" "}
+        <span className="font-mono text-ink">cluster2</span>. This page only runs a fixed set of read-only kubectl
+        gets when you check the cluster.
+      </p>
+      <pre className="mt-4 overflow-x-auto bg-term p-3 font-mono text-xs leading-relaxed text-term-fg">{`kubectl config use-context cluster1
+kubectl get ciliumnode -L ckne.lab/node
+# evidence, including the TLS material
+ls local/workspace/opt/course
+kubectl -n edge create secret tls shop-tls \\
+  --cert=local/workspace/opt/course/18/tls.crt \\
+  --key=local/workspace/opt/course/18/tls.key`}</pre>
+      <button
+        type="button"
+        className="mt-4 bg-signal px-4 py-3 text-sm font-semibold text-signal-ink"
+        onClick={onCheck}
+        disabled={checking}
+      >
+        {checking ? "Checking…" : "Check my cluster"}
+      </button>
+      {typeof checkedAt === "number" && (
+        <p className="mt-3 text-sm text-muted">Last read {new Date(checkedAt).toLocaleTimeString()}.</p>
+      )}
+      {error && <p className="mt-3 text-sm text-signal">{error}</p>}
     </div>
   );
 }
@@ -596,7 +746,8 @@ function Report({
         </div>
         <p className="mt-6 flex flex-wrap gap-4 text-xs text-muted">
           <span className="inline-flex items-center gap-1">
-            <TerminalSquare className="size-3" aria-hidden /> shell graded from object state
+            <TerminalSquare className="size-3" aria-hidden />{" "}
+            {sessionRuntime(session) === "local" ? "live clusters graded from object state" : "shell graded from object state"}
           </span>
           <span className="inline-flex items-center gap-1">
             <BookOpen className="size-3" aria-hidden /> solutions are lab write-ups, not an answer key leak

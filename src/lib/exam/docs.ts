@@ -34,7 +34,9 @@ Merge patches keep unrelated fields. Named containers merge by name.
 kubectl -n shop patch deploy catalog --type=merge -p '{"spec":{"replicas":2}}'
 
 vi /tmp/x.yaml edits a file. Ctrl+C cancels a heredoc.
-Task evidence lives under /opt/course/. help prints the short command list.`,
+Task evidence lives under /opt/course/. help prints the short command list.
+
+Local cluster mode uses real kubectl contexts named cluster1 and cluster2. The same evidence tree is materialized at local/workspace/opt/course/. Nodes are labeled ckne.lab/node=node1|node2|node3 because kind and minikube do not name them node1.`,
   },
   {
     id: "ippool",
@@ -54,8 +56,22 @@ spec:
   vxlanMode: Always
 \`\`\`
 
-Node pod CIDRs must fall inside the pool. Fix a node with a merge patch on spec.podCIDR.
-kubectl patch node node2 --type=merge -p '{"spec":{"podCIDR":"10.244.2.0/24"}}'`,
+Node pod CIDRs must fall inside the pool. Node.spec.podCIDR is immutable after the node registers. Cilium IPAM lives on CiliumNode, which is labeled ckne.lab/node so kind and minikube node names still map to node1, node2, and node3.
+
+\`\`\`yaml
+apiVersion: cilium.io/v2
+kind: CiliumNode
+metadata:
+  name: node2
+  labels:
+    ckne.lab/node: node2
+spec:
+  ipam:
+    podCIDRs:
+    - 10.244.2.0/24
+\`\`\`
+
+kubectl patch ciliumnode node2 --type=merge -p '{"spec":{"ipam":{"podCIDRs":["10.244.2.0/24"]}}}'`,
   },
   {
     id: "multus",
@@ -213,6 +229,8 @@ Applying a Gateway replaces its listener list. When you add HTTPS, include the H
     body: `Create the Secret from the files you were given, then reference it. mode Terminate ends TLS at the Gateway.
 
 kubectl -n edge create secret tls shop-tls --cert=/opt/course/18/tls.crt --key=/opt/course/18/tls.key
+
+Local cluster mode: --cert=local/workspace/opt/course/18/tls.crt --key=local/workspace/opt/course/18/tls.key
 
 \`\`\`yaml
 - name: https

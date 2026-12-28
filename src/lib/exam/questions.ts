@@ -1,5 +1,9 @@
 import type { KubeObject, Shell } from "../sim/model.ts";
 import { asArray, asRecord, findObject, portEqual } from "../sim/model.ts";
+import { NODE_ALIAS_LABEL } from "../sim/nodes.ts";
+
+const LOCAL_FILES =
+  "Local cluster mode: the same files are under local/workspace/opt/course/ (the simulator path without the leading slash).";
 
 export type DomainId = "cni" | "svc" | "adv" | "sec" | "obs";
 
@@ -41,6 +45,16 @@ function allOf(shell: Shell, ctx: string, kind: string, ns?: string): KubeObject
   return shell.world.clusters[ctx].objects.filter(
     (o) => o.kind === kind && (ns === undefined || o.metadata.namespace === ns),
   );
+}
+
+function byAlias(shell: Shell, ctx: string, kind: string, logical: string): KubeObject | undefined {
+  return allOf(shell, ctx, kind).find(
+    (item) => item.metadata.name === logical || item.metadata.labels?.[NODE_ALIAS_LABEL] === logical,
+  );
+}
+
+function podCIDRs(node: KubeObject | undefined): string[] {
+  return asArray(asRecord(spec(node).ipam).podCIDRs).map(String);
 }
 
 function includesPort(ports: unknown, expected: number): boolean {
@@ -177,20 +191,27 @@ frontend in shop cannot reach api at 10.244.2.15. Evidence is on the workstation
 
 cat /opt/course/3/ip-route.txt
 cat /opt/course/3/tcpdump.txt
-ip route
-tcpdump
 
-node1 owns 10.244.1.0/24 and node3 owns 10.244.3.0/24. node2 was programmed with the wrong pod CIDR, so the route to 10.244.2.0/24 is missing and ICMP comes back unreachable.
+node1 owns 10.244.1.0/24 and node3 owns 10.244.3.0/24. The node labeled ${NODE_ALIAS_LABEL}=node2 was programmed with the wrong Cilium pod CIDR, so the route to 10.244.2.0/24 is missing and ICMP comes back unreachable.
 
-Set node2 spec.podCIDR to 10.244.2.0/24. Do not change node1 or node3.`,
+CiliumNode is the mutable IPAM record. Node.spec.podCIDR is immutable once the kubelet registers the node, on kind and minikube as well as a real cluster. The CiliumNode for this node is named node2 and labeled ${NODE_ALIAS_LABEL}=node2.
+
+Set spec.ipam.podCIDRs to a single entry, 10.244.2.0/24. Do not change the CiliumNode for node1 or node3.
+
+${LOCAL_FILES}`,
     solution: `kubectl config use-context cluster1
-kubectl patch node node2 --type=merge -p '{"spec":{"podCIDR":"10.244.2.0/24"}}'`,
+kubectl patch ciliumnode node2 --type=merge -p '{"spec":{"ipam":{"podCIDRs":["10.244.2.0/24"]}}}'`,
     grade: (shell) => {
-      const node = obj(shell, "cluster1", "Node", undefined, "node2");
-      const node1 = obj(shell, "cluster1", "Node", undefined, "node1");
+      const node = byAlias(shell, "cluster1", "CiliumNode", "node2");
+      const node1 = byAlias(shell, "cluster1", "CiliumNode", "node1");
+      const cidrs = podCIDRs(node);
+      const cidrs1 = podCIDRs(node1);
       return [
-        { label: "node2 podCIDR is 10.244.2.0/24", ok: spec(node).podCIDR === "10.244.2.0/24" },
-        { label: "node1 podCIDR unchanged", ok: spec(node1).podCIDR === "10.244.1.0/24" },
+        { label: "node2 Cilium pod CIDR is 10.244.2.0/24", ok: cidrs.length === 1 && cidrs[0] === "10.244.2.0/24" },
+        {
+          label: "node1 Cilium pod CIDR unchanged",
+          ok: cidrs1.includes("10.244.1.0/24") && !cidrs1.includes("10.244.2.0/24"),
+        },
       ];
     },
   },
@@ -664,7 +685,7 @@ kubectl -n expose patch svc web --type=merge -p '{"spec":{"type":"LoadBalancer"}
     context: "cluster1",
     prompt: `Context: cluster1
 
-Pods labeled app=payments in namespace payments must leave the cluster through node2. node2 is already labeled role=egress. Its egress IP is 198.51.100.50.
+Pods labeled app=payments in namespace payments must leave the cluster through the node labeled ckne.lab/node=node2. That node is already labeled role=egress. Its egress IP is 198.51.100.50. On kind or minikube the Node object is not named node2; select it by the label.
 
 Create a cluster-scoped CiliumEgressGatewayPolicy named payments-out:
 - select those pods (namespace payments, label app=payments)
@@ -700,7 +721,7 @@ EOF`,
     grade: (shell) => {
       const pol = obj(shell, "cluster1", "CiliumEgressGatewayPolicy", undefined, "payments-out");
       const text = JSON.stringify(pol?.spec ?? {});
-      const node = obj(shell, "cluster1", "Node", undefined, "node2");
+      const node = byAlias(shell, "cluster1", "Node", "node2");
       return [
         { label: "policy payments-out exists", ok: Boolean(pol) },
         { label: "selects payments pods, excludes 10.0.0.0/8", ok: text.includes("payments") && text.includes("0.0.0.0/0") && text.includes("10.0.0.0/8") },
@@ -966,8 +987,11 @@ Gateway edge/public — create it if the HTTP task is still open — needs an HT
 - tls.mode Terminate
 - certificateRefs Secret shop-tls
 
-Keep the HTTP listener on port 80 if it is already there. Docs: Gateway TLS.`,
+Keep the HTTP listener on port 80 if it is already there. Docs: Gateway TLS.
+
+${LOCAL_FILES}`,
     solution: `kubectl config use-context cluster1
+# Local cluster mode: --cert=local/workspace/opt/course/18/tls.crt --key=local/workspace/opt/course/18/tls.key
 kubectl -n edge create secret tls shop-tls --cert=/opt/course/18/tls.crt --key=/opt/course/18/tls.key
 kubectl apply -f - <<'EOF'
 apiVersion: gateway.networking.k8s.io/v1
@@ -1088,6 +1112,8 @@ EOF`,
 
 Read /opt/course/19/hubble.txt. Flows are visible in the CLI and invisible to Prometheus. DNS denies in shop are part of that capture — fixing them is a different task.
 
+${LOCAL_FILES}
+
 On cluster1 ConfigMap kube-system/cilium-config set:
 - hubble-metrics-server to :9965
 - hubble-metrics to a comma-separated list that includes drop, dns, and http
@@ -1141,6 +1167,8 @@ shop/recommendations is the slow, failing hop. Read both files before you change
 
 cat /opt/course/20/trace.txt
 cat /opt/course/20/envoy.log
+
+${LOCAL_FILES}
 
 The trace shows two different faults. Fix both on the existing objects:
 
