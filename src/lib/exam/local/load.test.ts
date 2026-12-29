@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { X509Certificate, createPrivateKey } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,7 @@ import { execScript } from "../../sim/engine.ts";
 import type { KubeObject } from "../../sim/model.ts";
 import { NODE_ALIAS_LABEL } from "../../sim/nodes.ts";
 import { createShell } from "../../sim/seed.ts";
+import { LAB_TLS_CRT, LAB_TLS_KEY } from "../../sim/tls.ts";
 import { questions } from "../questions.ts";
 import { gradeWorld } from "./grade.ts";
 import { LOCAL_GRADE_DISABLED, localGradingEnabled, runLocalGrade } from "./live-grade.ts";
@@ -15,6 +17,21 @@ import { materializeWorkspace } from "./materialize.ts";
 import { labNamespaces, seedManifest, seedObjects } from "./manifests.ts";
 import { GRADE_RESOURCES, isMissingResourceError, kubectlFailureMessage, kubectlGetArgs } from "./resources.ts";
 import { liveSolution } from "../../../../scripts/apply-solutions.ts";
+
+// Another self-signed certificate with the same subject as the lab one.
+const OTHER_CRT = `-----BEGIN CERTIFICATE-----
+MIIBrzCCAVWgAwIBAgIUNSAmM0VqEuuRZUe0m1qzvsvN714wCgYIKoZIzj0EAwIw
+LjERMA8GA1UECgwIQ0tORSBMYWIxGTAXBgNVBAMMEHNob3AuZXhhbXBsZS5jb20w
+IBcNMjYxMjI5MTQwMzQ3WhgPMjEyNjEyMDUxNDAzNDdaMC4xETAPBgNVBAoMCENL
+TkUgTGFiMRkwFwYDVQQDDBBzaG9wLmV4YW1wbGUuY29tMFkwEwYHKoZIzj0CAQYI
+KoZIzj0DAQcDQgAEBnPWZtOBIiwhQ1oOsWZDNVsSfmhosj3po60j9AZib3a9lxce
+WMBvtNim3vc7tfjWP4VHGvYHnkoKdx1NCY97V6NPME0wHQYDVR0OBBYEFKh0epJJ
+Kahry09Lq9GKUrSOi1guMA8GA1UdEwEB/wQFMAMBAf8wGwYDVR0RBBQwEoIQc2hv
+cC5leGFtcGxlLmNvbTAKBggqhkjOPQQDAgNIADBFAiEAs1aiaH/3u5blrxlDSYz2
+3C5fuhdQkVxeV/wCHGr0ZkcCIH2lFrVM3HWS4p/sA2u90LzxzAMXwkVQXfmMz1Nv
+vS0n
+-----END CERTIFICATE-----
+`;
 
 function objectsOf(shell: ReturnType<typeof createShell>, ctx: "cluster1" | "cluster2"): KubeObject[] {
   return shell.world.clusters[ctx].objects;
@@ -47,7 +64,6 @@ test("kind and minikube node names map to node1–node3", () => {
 });
 
 test("secret data from kubectl is decoded into stringData", () => {
-  const crt = "-----BEGIN CERTIFICATE-----\nCKNELAB-SHOP-CERT\n-----END CERTIFICATE-----\n";
   const world = worldFromClusterObjects({
     cluster1: [
       {
@@ -55,13 +71,13 @@ test("secret data from kubectl is decoded into stringData", () => {
         kind: "Secret",
         type: "kubernetes.io/tls",
         metadata: { name: "shop-tls", namespace: "edge" },
-        data: { "tls.crt": Buffer.from(crt).toString("base64") },
+        data: { "tls.crt": Buffer.from(LAB_TLS_CRT).toString("base64") },
       },
     ],
     cluster2: [],
   });
   const secret = world.clusters.cluster1.objects[0];
-  assert.equal(secret.stringData?.["tls.crt"], crt);
+  assert.equal(secret.stringData?.["tls.crt"], LAB_TLS_CRT);
 });
 
 test("kubectl reads are a fixed argument list", () => {
@@ -191,8 +207,8 @@ test("a live grade returns the report and not cluster objects or secrets", async
     kind: "Secret",
     type: "kubernetes.io/tls",
     metadata: { name: "shop-tls", namespace: "edge" },
-    stringData: { "tls.crt": "CKNELAB-SHOP-CERT", "tls.key": "CKNELAB-SHOP-KEY" },
-    data: { "tls.crt": "Q0tORUxBQi1TSE9QLUNFUlQ=" },
+    stringData: { "tls.crt": LAB_TLS_CRT, "tls.key": LAB_TLS_KEY },
+    data: { "tls.crt": Buffer.from(LAB_TLS_CRT).toString("base64") },
   });
   const response = await runLocalGrade({ NODE_ENV: "production", CKNE_LOCAL: "1" }, async () => shell.world);
   assert.equal(response.ok, true);
@@ -200,8 +216,8 @@ test("a live grade returns the report and not cluster objects or secrets", async
   assert.deepEqual(Object.keys(response).sort(), ["ok", "report"]);
   assert.equal(response.report.tasks.length, 20);
   const encoded = JSON.stringify(response);
-  assert.equal(encoded.includes("CKNELAB-SHOP-CERT"), false);
-  assert.equal(encoded.includes("CKNELAB-SHOP-KEY"), false);
+  assert.equal(encoded.includes("-----BEGIN "), false);
+  assert.equal(encoded.includes(Buffer.from(LAB_TLS_CRT).toString("base64")), false);
   assert.equal(encoded.includes("stringData"), false);
   assert.equal(encoded.includes("\"kind\""), false);
   assert.equal("world" in response, false);
@@ -223,10 +239,37 @@ test("live TLS solution stores the lab certificate files", () => {
   const tls = questions.find((question) => question.id === "tls");
   assert.ok(tls);
   const script = liveSolution(tls.solution);
-  assert.equal(script.includes("create secret tls"), false);
-  assert.match(script, /create secret generic shop-tls --type=kubernetes\.io\/tls/);
-  assert.match(script, /--from-file=tls\.crt=local\/workspace\/opt\/course\/18\/tls\.crt/);
-  assert.match(script, /--from-file=tls\.key=local\/workspace\/opt\/course\/18\/tls\.key/);
+  assert.match(script, /kubectl -n edge create secret tls shop-tls /);
+  assert.match(script, / --cert=local\/workspace\/opt\/course\/18\/tls\.crt /);
+  assert.match(script, / --key=local\/workspace\/opt\/course\/18\/tls\.key$/m);
+});
+
+test("the lab certificate and key are a real pair for shop.example.com", () => {
+  const crt = new X509Certificate(LAB_TLS_CRT);
+  assert.equal(crt.checkPrivateKey(createPrivateKey(LAB_TLS_KEY)), true);
+  assert.equal(crt.checkHost("shop.example.com"), "shop.example.com");
+  assert.ok(new Date(crt.validTo).getFullYear() > 2100);
+});
+
+test("the TLS task accepts only the issued certificate", () => {
+  const tls = questions.find((question) => question.id === "tls");
+  assert.ok(tls);
+  const certificateCheck = (crt: string): boolean | undefined => {
+    const shell = createShell();
+    shell.world.clusters.cluster1.objects.push({
+      apiVersion: "v1",
+      kind: "Secret",
+      type: "kubernetes.io/tls",
+      metadata: { name: "shop-tls", namespace: "edge" },
+      stringData: { "tls.crt": crt },
+    });
+    return tls.grade(shell).find((check) => check.label === "Secret contains the issued certificate")?.ok;
+  };
+  assert.equal(certificateCheck(LAB_TLS_CRT), true);
+  assert.equal(certificateCheck(LAB_TLS_CRT.trimEnd().replaceAll("\n", "\r\n")), true);
+  assert.equal(certificateCheck("-----BEGIN CERTIFICATE-----\nCKNELAB-SHOP-CERT\n-----END CERTIFICATE-----\n"), false);
+  assert.equal(certificateCheck(OTHER_CRT), false);
+  assert.equal(certificateCheck(""), false);
 });
 
 test("evidence files materialize under local/workspace/opt/course", () => {
@@ -238,7 +281,8 @@ test("evidence files materialize under local/workspace/opt/course", () => {
     assert.ok(crt);
     assert.ok(key);
     assert.equal(crt.includes(`${join("local", "workspace", "opt", "course")}`), true);
-    assert.equal(readFileSync(crt, "utf8").includes("CKNELAB-SHOP-CERT"), true);
+    assert.equal(readFileSync(crt, "utf8"), LAB_TLS_CRT);
+    assert.equal(readFileSync(key, "utf8"), LAB_TLS_KEY);
     assert.equal(readFileSync(join(root, "local/workspace/opt/course/3/ip-route.txt"), "utf8").includes("10.99.2.0/24"), true);
   } finally {
     rmSync(root, { recursive: true, force: true });

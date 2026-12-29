@@ -12,18 +12,11 @@ import { materializeWorkspace, projectRoot } from "../src/lib/exam/local/materia
 const COURSE_PREFIX = "local/workspace/opt/course/";
 
 export function liveSolution(script: string): string {
-  const rewritten = script
+  return script
     .split("\n")
     .filter((line) => !line.startsWith("# Local cluster mode:"))
     .join("\n")
     .replaceAll("/opt/course/", COURSE_PREFIX);
-
-  // The lab certificate is a marker PEM, not an X.509 certificate.
-  // kubectl create secret tls rejects it; a TLS generic secret stores the files.
-  return rewritten.replace(
-    `kubectl -n edge create secret tls shop-tls --cert=${COURSE_PREFIX}18/tls.crt --key=${COURSE_PREFIX}18/tls.key`,
-    `kubectl -n edge create secret generic shop-tls --type=kubernetes.io/tls --from-file=tls.crt=${COURSE_PREFIX}18/tls.crt --from-file=tls.key=${COURSE_PREFIX}18/tls.key`,
-  );
 }
 
 export function applyOfficialSolutions(root = projectRoot()): void {

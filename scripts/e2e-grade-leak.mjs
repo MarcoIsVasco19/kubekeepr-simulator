@@ -3,10 +3,9 @@
  * Production server functions may arrive as plain JSON or as a TanStack Start payload.
  */
 
-const MARKERS = ["CKNELAB-SHOP-CERT", "CKNELAB-SHOP-KEY"];
+// PEM headers, plus "-----BEGIN " in base64, which is how Secret data carries them.
+const MARKERS = ["BEGIN CERTIFICATE", "BEGIN PRIVATE KEY", "LS0tLS1CRUdJTi"];
 const FALLBACK_NEEDLES = [
-  "CKNELAB-SHOP-CERT",
-  "CKNELAB-SHOP-KEY",
   "stringData",
   '"kind":"Secret"',
   '"kind": "Secret"',

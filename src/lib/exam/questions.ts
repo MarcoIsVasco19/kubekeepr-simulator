@@ -1,6 +1,7 @@
 import type { KubeObject, Shell } from "../sim/model.ts";
 import { asArray, asRecord, findObject, portEqual } from "../sim/model.ts";
 import { NODE_ALIAS_LABEL } from "../sim/nodes.ts";
+import { LAB_TLS_CRT } from "../sim/tls.ts";
 
 const LOCAL_FILES =
   "Local cluster mode: the same files are under local/workspace/opt/course/ (the simulator path without the leading slash).";
@@ -39,6 +40,11 @@ function spec(o: KubeObject | undefined): Record<string, unknown> {
 
 function dataOf(o: KubeObject | undefined): Record<string, string> {
   return (o?.data ?? {}) as Record<string, string>;
+}
+
+/** Pasting a PEM into a manifest can change its line endings or trailing newline. */
+function samePem(a: string, b: string): boolean {
+  return a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
 }
 
 function allOf(shell: Shell, ctx: string, kind: string, ns?: string): KubeObject[] {
@@ -1030,7 +1036,7 @@ EOF`,
       const https = listeners.find((l) => l.protocol === "HTTPS" || portEqual(l.port, 443));
       const refs = asArray(asRecord(https?.tls).certificateRefs).map(asRecord);
       return [
-        { label: "Secret contains the issued certificate", ok: crt.includes("CKNELAB-SHOP-CERT") },
+        { label: "Secret contains the issued certificate", ok: samePem(crt, LAB_TLS_CRT) },
         { label: "HTTPS listener on 443", ok: Boolean(https) && https?.hostname === "shop.example.com" && portEqual(https?.port, 443) },
         { label: "TLS terminates with shop-tls", ok: asRecord(https?.tls).mode === "Terminate" && refs.some((r) => r.name === "shop-tls") },
       ];

@@ -74,8 +74,15 @@ test("a payload leaks when an object has apiVersion, kind, and metadata", () => 
 });
 
 test("marker strings fail in parsed and unparseable payloads", () => {
-  assert.equal(findGradeLeak(JSON.stringify({ note: "CKNELAB-SHOP-CERT" })), "CKNELAB-SHOP-CERT");
-  assert.equal(findGradeLeak("not-json CKNELAB-SHOP-KEY"), "CKNELAB-SHOP-KEY");
+  const crt = "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----\n";
+  const key = "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n";
+  assert.equal(findGradeLeak(JSON.stringify({ note: crt })), "BEGIN CERTIFICATE");
+  assert.equal(findGradeLeak(`not-json ${key}`), "BEGIN PRIVATE KEY");
+  for (const pem of [crt, key]) {
+    const encoded = Buffer.from(pem).toString("base64");
+    assert.equal(findGradeLeak(JSON.stringify({ note: encoded })), "LS0tLS1CRUdJTi");
+    assert.equal(findGradeLeak(`not-json ${encoded}`), "LS0tLS1CRUdJTi");
+  }
   assert.equal(findGradeLeak('not-json "kind":"Secret"'), '"kind":"Secret"');
   assert.equal(findGradeLeak("not-json and otherwise clean"), null);
 });

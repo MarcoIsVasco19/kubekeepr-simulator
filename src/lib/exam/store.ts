@@ -79,7 +79,8 @@ export const useExam = create<Store>()(
         set((state) => (state.session ? { session: recipe(state.session) } : state)),
     }),
     {
-      name: "ckne-lab-session-v1",
+      // v2: sessions saved before the lab certificate became a real one hold files that fail the TLS task.
+      name: "ckne-lab-session-v2",
       storage: createJSONStorage(() => (typeof window === "undefined" ? memory : localStorage)),
     },
   ),
