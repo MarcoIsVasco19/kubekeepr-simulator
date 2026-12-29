@@ -353,7 +353,7 @@ Two pay workloads are dark. Describe them before editing.
 dig payments.pay.svc.cluster.local should already resolve; the bug is not DNS.`,
     solution: `kubectl config use-context cluster1
 kubectl -n pay patch svc payments --type=merge -p '{"spec":{"selector":{"app":"payment-api"},"ports":[{"name":"https","port":8443,"targetPort":8443,"protocol":"TCP"}]}}'
-kubectl -n pay patch deploy checkout --type=merge -p '{"spec":{"template":{"spec":{"containers":[{"name":"app","readinessProbe":{"httpGet":{"path":"/healthz","port":8080}}}]}}}}'`,
+kubectl -n pay patch deploy checkout --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"app","readinessProbe":{"httpGet":{"path":"/healthz","port":8080}}}]}}}}'`,
     grade: (shell) => {
       const svc = obj(shell, "cluster1", "Service", "pay", "payments");
       const s = spec(svc);
@@ -1177,7 +1177,7 @@ The trace shows two different faults. Fix both on the existing objects:
 2. The Deployment readiness probe requests /health and gets 404, so endpoints flap. The process is ready at /ready on port 8080. Change the probe path to /ready and keep the probe port at 8080.`,
     solution: `kubectl config use-context cluster1
 kubectl -n shop patch svc recommendations --type=merge -p '{"spec":{"ports":[{"name":"http","port":80,"targetPort":8080,"protocol":"TCP"}]}}'
-kubectl -n shop patch deploy recommendations --type=merge -p '{"spec":{"template":{"spec":{"containers":[{"name":"app","readinessProbe":{"httpGet":{"path":"/ready","port":8080}}}]}}}}'`,
+kubectl -n shop patch deploy recommendations --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"app","readinessProbe":{"httpGet":{"path":"/ready","port":8080}}}]}}}}'`,
     grade: (shell) => {
       const svc = obj(shell, "cluster1", "Service", "shop", "recommendations");
       const port = asRecord(asArray(spec(svc).ports)[0]);

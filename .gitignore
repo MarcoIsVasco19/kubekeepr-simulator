@@ -11,5 +11,7 @@ artifacts/
 *.log
 .DS_Store
 local/workspace/
+playwright-report/
+test-results/
 
 .node_modules.lock

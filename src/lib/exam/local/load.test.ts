@@ -14,6 +14,7 @@ import { worldFromClusterObjects } from "./load.ts";
 import { materializeWorkspace } from "./materialize.ts";
 import { labNamespaces, seedManifest, seedObjects } from "./manifests.ts";
 import { GRADE_RESOURCES, isMissingResourceError, kubectlFailureMessage, kubectlGetArgs } from "./resources.ts";
+import { liveSolution } from "../../../../scripts/apply-solutions.ts";
 
 function objectsOf(shell: ReturnType<typeof createShell>, ctx: "cluster1" | "cluster2"): KubeObject[] {
   return shell.world.clusters[ctx].objects;
@@ -204,6 +205,28 @@ test("a live grade returns the report and not cluster objects or secrets", async
   assert.equal(encoded.includes("stringData"), false);
   assert.equal(encoded.includes("\"kind\""), false);
   assert.equal("world" in response, false);
+});
+
+test("protected *.k8s.io CRDs carry the approval annotation", () => {
+  const text = readFileSync("local/crds/ckne.yaml", "utf8");
+  const protectedDocs = text.split(/^---$/m).filter((doc) => {
+    const group = doc.match(/^\s+group:\s+(\S+)/m)?.[1];
+    return Boolean(group?.endsWith(".k8s.io"));
+  });
+  assert.equal(protectedDocs.length, 4);
+  for (const doc of protectedDocs) {
+    assert.match(doc, /api-approved\.kubernetes\.io:\s+\S+/);
+  }
+});
+
+test("live TLS solution stores the lab certificate files", () => {
+  const tls = questions.find((question) => question.id === "tls");
+  assert.ok(tls);
+  const script = liveSolution(tls.solution);
+  assert.equal(script.includes("create secret tls"), false);
+  assert.match(script, /create secret generic shop-tls --type=kubernetes\.io\/tls/);
+  assert.match(script, /--from-file=tls\.crt=local\/workspace\/opt\/course\/18\/tls\.crt/);
+  assert.match(script, /--from-file=tls\.key=local\/workspace\/opt\/course\/18\/tls\.key/);
 });
 
 test("evidence files materialize under local/workspace/opt/course", () => {

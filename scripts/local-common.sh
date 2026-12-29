@@ -44,7 +44,11 @@ ckne_need() {
 
 ckne_context_ready() {
   local ctx="$1"
-  kubectl config get-contexts -o name 2>/dev/null | grep -qx "$ctx"
+  local contexts
+  # grep -q closes the pipe early. With pipefail, kubectl can then exit 141
+  # and an existing context looks missing.
+  contexts="$(kubectl config get-contexts -o name 2>/dev/null || true)"
+  grep -qx "$ctx" <<<"$contexts"
 }
 
 # Label nodes node1, node2, node3 in sorted name order. node2 is the egress node.

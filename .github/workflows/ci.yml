@@ -1,0 +1,377 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One persistent self-hosted runner can only host one pair of lab clusters.
+# Serialize every CI run so two jobs never share cluster1/cluster2 or the
+# runner workspace. Dev and preview servers bind a free port chosen at runtime.
+concurrency:
+  group: sealegs-sim-ci
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Tiny GitHub-hosted probe. No checkout: this job must not run pull-request
+  # code, and RUNNER_STATUS_TOKEN stays in this job only. Fork pull requests
+  # never start it.
+  detect_runner:
+    name: Detect CI runner
+    if: ${{ vars.CI_RUNNER == 'auto' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      runner: ${{ steps.select.outputs.runner }}
+      reason: ${{ steps.select.outputs.reason }}
+    steps:
+      - name: Select runner
+        id: select
+        env:
+          RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+        shell: bash
+        run: |
+          set -uo pipefail
+
+          hosted='"ubuntu-latest"'
+          self_hosted='["self-hosted"]'
+
+          emit() {
+            local runner="$1"
+            local reason="$2"
+            echo "runner=${runner}" >> "$GITHUB_OUTPUT"
+            echo "reason=${reason}" >> "$GITHUB_OUTPUT"
+            {
+              echo "### CI runner selection"
+              echo
+              echo "- Mode: \`auto\`"
+              echo "- Selected: \`${runner}\`"
+              echo "- Reason: ${reason}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Selected runner: ${runner}"
+            echo "Reason: ${reason}"
+          }
+
+          if [ -z "${RUNNER_STATUS_TOKEN:-}" ]; then
+            emit "$hosted" "RUNNER_STATUS_TOKEN is missing; falling back to ubuntu-latest."
+            exit 0
+          fi
+
+          body_file="$(mktemp)"
+          status_file="$(mktemp)"
+          trap 'rm -f "$body_file" "$status_file"' EXIT
+
+          if ! curl -sS -o "$body_file" -w '%{http_code}' \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${RUNNER_STATUS_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/runners?per_page=100" \
+            > "$status_file"; then
+            emit "$hosted" "GitHub API request failed; falling back to ubuntu-latest."
+            exit 0
+          fi
+
+          status="$(cat "$status_file")"
+          if [ "$status" != "200" ]; then
+            emit "$hosted" "GitHub API returned HTTP ${status}; falling back to ubuntu-latest."
+            exit 0
+          fi
+
+          if ! jq -e '.runners | type == "array"' "$body_file" >/dev/null 2>&1; then
+            emit "$hosted" "GitHub API response was not a runner list; falling back to ubuntu-latest."
+            exit 0
+          fi
+
+          match="$(jq -c '
+            [.runners[]
+              | select(.status == "online")
+              | select([.labels[].name | ascii_downcase] | index("self-hosted"))
+            ] | first // empty
+          ' "$body_file")"
+
+          if [ -n "$match" ]; then
+            name="$(jq -r '.name' <<< "$match")"
+            busy="$(jq -r '.busy' <<< "$match")"
+            emit "$self_hosted" "Matching self-hosted runner '${name}' is online (busy=${busy})."
+          else
+            emit "$hosted" "No matching self-hosted runner is online; using ubuntu-latest."
+          fi
+
+  fast:
+    name: Fast checks
+    needs: detect_runner
+    # Same-repo pull requests only when the job might land on a self-hosted
+    # runner. A skipped detect_runner must not skip this job.
+    if: ${{ !cancelled() && (needs.detect_runner.result == 'success' || needs.detect_runner.result == 'skipped') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository || vars.CI_RUNNER == '' || vars.CI_RUNNER == '"ubuntu-latest"') }}
+    # Prefer the detect job output. Never fromJSON('auto'): that value is not a
+    # runner label. A fixed CI_RUNNER still wins when detection did not run.
+    runs-on: ${{ fromJSON(needs.detect_runner.outputs.runner || ((vars.CI_RUNNER != 'auto' && vars.CI_RUNNER) || '"ubuntu-latest"')) }}
+    timeout-minutes: 15
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout runs git init
+      # with the runner default (sha1), and the Mac runner then fails with
+      # "mismatched algorithms: client sha1; server sha256".
+      - name: Check out SHA-256 repository
+        env:
+          CHECKOUT_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          CHECKOUT_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="${GITHUB_WORKSPACE}"
+          mkdir -p "$workspace"
+          find "$workspace" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cd "$workspace"
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          git checkout --force FETCH_HEAD
+          git rev-parse HEAD
+      - name: Put Homebrew on PATH (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for prefix in /opt/homebrew /usr/local; do
+            if [ -d "$prefix/bin" ]; then
+              echo "$prefix/bin" >> "$GITHUB_PATH"
+            fi
+          done
+      - uses: actions/setup-node@v4
+        if: runner.environment == 'github-hosted'
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-node@v4
+        if: runner.environment != 'github-hosted'
+        with:
+          node-version: 22
+      - name: Verify Node 22
+        run: |
+          node -v
+          node -e 'if (!process.versions.node.startsWith("22.")) { console.error("Node 22 is required"); process.exit(1); }'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: Shell syntax
+        run: |
+          bash -n scripts/local-common.sh
+          bash -n scripts/local-up.sh
+          bash -n scripts/local-down.sh
+          bash -n scripts/local-seed.sh
+          bash -n scripts/e2e-nodes.sh
+          bash -n scripts/e2e-failures.sh
+          bash -n scripts/e2e-local.sh
+          bash -n scripts/e2e-ci.sh
+          bash -n scripts/ci-require-docker.sh
+          bash -n scripts/ci-install-tools.sh
+          bash -n scripts/ci-clean-clusters.sh
+      - run: npm run build
+      - name: Auth invariant
+        run: |
+          set -euo pipefail
+          port="$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")"
+          log="${RUNNER_TEMP:-/tmp}/ckne-dev.log"
+          PATH="$PWD/node_modules/.bin:$PATH"
+          node scripts/with-app-env.mjs vite dev --host 127.0.0.1 --port "$port" --strictPort > "$log" 2>&1 &
+          dev_pid=$!
+          cleanup() {
+            kill "$dev_pid" >/dev/null 2>&1 || true
+            wait "$dev_pid" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -sf -o /dev/null "http://127.0.0.1:${port}/"; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" -ne 1 ]]; then
+            echo "dev server did not answer on :${port} within 60s" >&2
+            exit 1
+          fi
+          if grep -q "already in use" "$log"; then
+            echo "dev server did not bind ${port}" >&2
+            cat "$log" >&2
+            exit 1
+          fi
+          npm run check:auth -- --dev-url "http://127.0.0.1:${port}"
+
+  kind-e2e:
+    name: kind E2E
+    needs: detect_runner
+    if: ${{ !cancelled() && (needs.detect_runner.result == 'success' || needs.detect_runner.result == 'skipped') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository || vars.CI_RUNNER == '' || vars.CI_RUNNER == '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(needs.detect_runner.outputs.runner || ((vars.CI_RUNNER != 'auto' && vars.CI_RUNNER) || '"ubuntu-latest"')) }}
+    timeout-minutes: 25
+    steps:
+      # Same SHA-256 checkout as Fast checks. See the comment on that job.
+      - name: Check out SHA-256 repository
+        env:
+          CHECKOUT_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          CHECKOUT_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="${GITHUB_WORKSPACE}"
+          mkdir -p "$workspace"
+          find "$workspace" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cd "$workspace"
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          git checkout --force FETCH_HEAD
+          git rev-parse HEAD
+      - name: Put Homebrew on PATH (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for prefix in /opt/homebrew /usr/local; do
+            if [ -d "$prefix/bin" ]; then
+              echo "$prefix/bin" >> "$GITHUB_PATH"
+            fi
+          done
+      - name: Require Docker
+        run: bash scripts/ci-require-docker.sh
+      - uses: actions/setup-node@v4
+        if: runner.environment == 'github-hosted'
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-node@v4
+        if: runner.environment != 'github-hosted'
+        with:
+          node-version: 22
+      - name: Verify Node 22
+        run: |
+          node -v
+          node -e 'if (!process.versions.node.startsWith("22.")) { console.error("Node 22 is required"); process.exit(1); }'
+      - uses: actions/cache@v4
+        if: runner.environment == 'github-hosted'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - name: Install kind and kubectl
+        run: bash scripts/ci-install-tools.sh kind
+      - name: Remove leftover clusters
+        run: bash scripts/ci-clean-clusters.sh
+      - name: Install Playwright Chromium
+        run: |
+          if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install chromium
+          fi
+      - name: Run kind E2E
+        run: |
+          node -v
+          npm run e2e:ci
+      - name: Tear down clusters
+        if: always()
+        run: |
+          if [[ -f scripts/ci-clean-clusters.sh ]]; then
+            bash scripts/ci-clean-clusters.sh
+          else
+            echo "workspace was not checked out; cluster cleanup skipped"
+          fi
+      - name: Upload E2E artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kind-e2e
+          path: |
+            artifacts/e2e/
+          if-no-files-found: ignore
+
+  minikube-e2e:
+    name: minikube E2E
+    needs: detect_runner
+    if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && (needs.detect_runner.result == 'success' || needs.detect_runner.result == 'skipped') }}
+    runs-on: ${{ fromJSON(needs.detect_runner.outputs.runner || ((vars.CI_RUNNER != 'auto' && vars.CI_RUNNER) || '"ubuntu-latest"')) }}
+    timeout-minutes: 35
+    env:
+      CKNE_PROVIDER: minikube
+      CKNE_MINIKUBE_DRIVER: docker
+      # Two 3-node profiles share a 4-CPU / 16 GB runner. Cap each profile so
+      # both clusters fit; the lab still labels node1–node3 on each context.
+      CKNE_MINIKUBE_CPUS: "2"
+      CKNE_MINIKUBE_MEMORY: "1800"
+    steps:
+      # Same SHA-256 checkout as Fast checks. See the comment on that job.
+      - name: Check out SHA-256 repository
+        env:
+          CHECKOUT_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          CHECKOUT_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="${GITHUB_WORKSPACE}"
+          mkdir -p "$workspace"
+          find "$workspace" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cd "$workspace"
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          git checkout --force FETCH_HEAD
+          git rev-parse HEAD
+      - name: Put Homebrew on PATH (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for prefix in /opt/homebrew /usr/local; do
+            if [ -d "$prefix/bin" ]; then
+              echo "$prefix/bin" >> "$GITHUB_PATH"
+            fi
+          done
+      - name: Require Docker
+        run: bash scripts/ci-require-docker.sh
+      - uses: actions/setup-node@v4
+        if: runner.environment == 'github-hosted'
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-node@v4
+        if: runner.environment != 'github-hosted'
+        with:
+          node-version: 22
+      - name: Verify Node 22
+        run: |
+          node -v
+          node -e 'if (!process.versions.node.startsWith("22.")) { console.error("Node 22 is required"); process.exit(1); }'
+      - run: npm ci
+      - name: Install minikube and kubectl
+        run: bash scripts/ci-install-tools.sh minikube
+      - name: Remove leftover clusters
+        run: bash scripts/ci-clean-clusters.sh
+      - name: Run minikube grade flow
+        run: |
+          npm run local:up -- --provider minikube
+          bash scripts/e2e-local.sh --provider minikube
+      - name: Tear down clusters
+        if: always()
+        run: |
+          if [[ -f scripts/ci-clean-clusters.sh ]]; then
+            bash scripts/ci-clean-clusters.sh
+          else
+            echo "workspace was not checked out; cluster cleanup skipped"
+          fi
+      - name: Upload E2E artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minikube-e2e
+          path: artifacts/e2e/
+          if-no-files-found: ignore

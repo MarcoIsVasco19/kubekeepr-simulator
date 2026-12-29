@@ -29,7 +29,10 @@ start_minikube() {
     echo "context ${name} already exists"
     return
   fi
-  minikube start --profile="$name" --nodes=3 --driver="${CKNE_MINIKUBE_DRIVER:-docker}"
+  local extra=()
+  [[ -n "${CKNE_MINIKUBE_CPUS:-}" ]] && extra+=(--cpus="${CKNE_MINIKUBE_CPUS}")
+  [[ -n "${CKNE_MINIKUBE_MEMORY:-}" ]] && extra+=(--memory="${CKNE_MINIKUBE_MEMORY}")
+  minikube start --profile="$name" --nodes=3 --driver="${CKNE_MINIKUBE_DRIVER:-docker}" "${extra[@]}"
 }
 
 for name in cluster1 cluster2; do

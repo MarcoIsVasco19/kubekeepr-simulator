@@ -70,3 +70,40 @@ Pass mark is still 66/100. A task scores only when every check passes.
 
 - [Design principles](docs/design-principles.md)
 - [Project goals](docs/project-goals.md)
+
+## CI
+
+GitHub Actions runs two jobs on every pull request and every push to `main`:
+
+- **Fast checks** — `npm ci`, typecheck, lint, `npm test`, `bash -n` on the local scripts, production build, and `npm run check:auth`.
+- **kind E2E** — installs kind and kubectl, runs `npm run e2e:ci`, and always tears the clusters down. That script brings the clusters up, checks node labels, grades the fresh seed at 0/100, applies the official solutions with real `kubectl`, grades 100/100, compares simulator and live per-task results, drives the UI with Playwright, checks the production `CKNE_LOCAL` gate, resets to 0/100, asserts that a missing context fails with a clear error, and checks that a missing CRD still produces a grade report.
+
+A third job, **minikube E2E**, runs only from **Actions → CI → Run workflow**. It uses the same 0 → 100 → reset flow with `--provider minikube`. Two 3-node minikube profiles share one runner, so CI sets `CKNE_MINIKUBE_CPUS=2` and `CKNE_MINIKUBE_MEMORY=1800`.
+
+On failure the kind job uploads `artifacts/e2e/` (grade output and the Playwright trace).
+
+The repository variable `CI_RUNNER` chooses GitHub-hosted `ubuntu-latest` or a self-hosted runner. See [CI runners](docs/ci-runners.md) for the precedence table, the `auto` detect job, and the commands that pin or unpin the runner. To pin CI to a Linux self-hosted runner:
+
+```bash
+gh variable set CI_RUNNER --body '["self-hosted"]' -R MarcoIsVasco19/sealegs_sim
+```
+
+
+### Run the E2E flow locally
+
+Needs Docker, `kubectl`, and kind (or minikube). From the repo root:
+
+```bash
+npm ci
+npx playwright install chromium
+npm run e2e:ci
+```
+
+`npm run e2e:ci` uses kind by default. For minikube:
+
+```bash
+CKNE_PROVIDER=minikube npm run e2e:ci
+```
+
+The same steps are available separately: `npm run local:up`, `npm run e2e:local`, `npm run e2e:solve`, `npm run grade`, and `npm run local:down`.
+

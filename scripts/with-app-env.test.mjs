@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -60,7 +60,14 @@ test("an explicit process-env override wins over the file", () => {
 });
 
 test("the template ships auth off", () => {
-  assert.deepEqual(readAppEnv(projectRoot()), { VITE_AUTH_ENABLED: "false" });
+  const root = projectRoot();
+  const envFile = join(root, APP_ENV_REL_PATH);
+  if (!existsSync(envFile)) {
+    // `.grok/` is gitignored. A checkout without the file is a clean no-op.
+    assert.deepEqual(readAppEnv(root), {});
+    return;
+  }
+  assert.deepEqual(readAppEnv(root), { VITE_AUTH_ENABLED: "false" });
 });
 
 test("vite loadEnv resolves the wrapped value", () => {
@@ -80,7 +87,13 @@ test("the wrapped command runs with the app env applied", async () => {
     "-e",
     PRINT_FLAG,
   ]);
+  const envFile = join(projectRoot(), APP_ENV_REL_PATH);
+  if (!existsSync(envFile)) {
+    assert.equal(stdout, "undefined");
+    return;
+  }
   assert.equal(stdout, "false");
+  assert.equal(readAppEnv(projectRoot()).VITE_AUTH_ENABLED, "false");
 });
 
 test("the wrapped command sees an explicit override, not the file value", async () => {
@@ -124,5 +137,10 @@ test("the CLI still runs when invoked through a symlinked path", async () => {
     "-e",
     PRINT_FLAG,
   ]);
+  const envFile = join(projectRoot(), APP_ENV_REL_PATH);
+  if (!existsSync(envFile)) {
+    assert.equal(stdout, "undefined");
+    return;
+  }
   assert.equal(stdout, "false");
 });
