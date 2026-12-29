@@ -65,3 +65,8 @@ npm run local:down -- --provider minikube
 ```
 
 Pass mark is still 66/100. A task scores only when every check passes.
+
+## Project docs
+
+- [Design principles](docs/design-principles.md)
+- [Project goals](docs/project-goals.md)
