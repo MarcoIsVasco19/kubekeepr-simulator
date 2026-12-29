@@ -30,8 +30,13 @@ kubectl apply -f - <<'EOF'
 EOF
 
 kubectl edit svc catalog -n shop opens the object. Save writes it back.
-Merge patches keep unrelated fields. Named containers merge by name.
-kubectl -n shop patch deploy catalog --type=merge -p '{"spec":{"replicas":2}}'
+kubectl patch has three types.
+strategic is the default. Containers merge by name and Service ports merge by port. Built-in kinds only.
+merge replaces whole lists, so a container entry must repeat its image. null deletes a key.
+json runs a list of add, remove, replace, move, copy, and test operations.
+Custom resources such as CiliumNode need --type=merge or --type=json.
+kubectl -n shop patch deploy catalog -p '{"spec":{"replicas":2}}'
+kubectl -n shop patch deploy catalog --type=json -p '[{"op":"replace","path":"/spec/replicas","value":2}]'
 
 vi /tmp/x.yaml edits a file. Ctrl+C cancels a heredoc.
 Task evidence lives under /opt/course/. help prints the short command list.

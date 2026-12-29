@@ -1,10 +1,13 @@
 /**
  * Grade the solved simulator and the live clusters, then compare per-task results.
+ * Also checks that both reject a merge patch that drops a container image, with the same error.
  */
+import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
-import { execScript } from "../src/lib/sim/engine.ts";
+import { execLine, execScript } from "../src/lib/sim/engine.ts";
+import type { Shell } from "../src/lib/sim/model.ts";
 import { createShell } from "../src/lib/sim/seed.ts";
 import { questions } from "../src/lib/exam/questions.ts";
 import { gradeWorld, type GradeReport } from "../src/lib/exam/local/grade.ts";
@@ -17,6 +20,23 @@ function summarize(report: GradeReport) {
     earned: task.earned,
     checks: task.checks.map((check) => ({ label: check.label, ok: check.ok })),
   }));
+}
+
+const IMAGE_LOSS_PATCH = '{"spec":{"template":{"spec":{"containers":[{"name":"app","env":[]}]}}}}';
+
+function checkPatchRejection(shell: Shell): void {
+  const args = ["--context", "cluster1", "-n", "pay", "patch", "deploy", "checkout", "--type=merge"];
+  const simulator = execLine(shell, `kubectl ${args.join(" ")} -p '${IMAGE_LOSS_PATCH}'`)
+    .lines.filter((line) => line.stream === "err")
+    .map((line) => line.text)
+    .join("\n");
+  // Server-side dry run: the API server validates the patch but never stores it.
+  const result = spawnSync("kubectl", [...args, "--dry-run=server", "-p", IMAGE_LOSS_PATCH], { encoding: "utf8" });
+  const live = (result.stderr ?? "").trim();
+  if (result.status === 0 || !simulator || simulator !== live) {
+    throw new Error(`patch rejection mismatch:\nsimulator: ${simulator}\nlive (exit ${result.status}): ${live}`);
+  }
+  console.log(`patch rejection ok: ${live}`);
 }
 
 async function main(): Promise<void> {
@@ -46,6 +66,7 @@ async function main(): Promise<void> {
   if (diffs.length > 0) {
     throw new Error(`parity mismatch:\n${diffs.join("\n")}`);
   }
+  checkPatchRejection(shell);
   console.log("parity ok: simulator and live cluster grades match");
 }
 
