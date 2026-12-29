@@ -1,5 +1,6 @@
 import type { KubeObject, Shell } from "./model.ts";
 import { NODE_ALIAS_LABEL } from "./nodes.ts";
+import { LAB_TLS_CRT, LAB_TLS_KEY } from "./tls.ts";
 
 const COREFILE = `.:53 {
     errors
@@ -15,16 +16,6 @@ const COREFILE = `.:53 {
     reload
     loadbalance
 }
-`;
-
-const TLS_CRT = `-----BEGIN CERTIFICATE-----
-CKNELAB-SHOP-CERT
------END CERTIFICATE-----
-`;
-
-const TLS_KEY = `-----BEGIN PRIVATE KEY-----
-CKNELAB-SHOP-KEY
------END PRIVATE KEY-----
 `;
 
 function ns(name: string): KubeObject {
@@ -339,8 +330,8 @@ Packet captures and traces for each task live under /opt/course/<n>/.
 0 packets returned. ARP for 10.244.2.15 never resolved on node1.
 ip route get 10.244.2.15 follows 10.99.2.0/24 toward node2, which does not own 10.244.2.0/24.
 `,
-        "/opt/course/18/tls.crt": TLS_CRT,
-        "/opt/course/18/tls.key": TLS_KEY,
+        "/opt/course/18/tls.crt": LAB_TLS_CRT,
+        "/opt/course/18/tls.key": LAB_TLS_KEY,
         "/opt/course/19/hubble.txt": `hubble observe --namespace shop
 12:11:02 flow frontend:53422 -> kube-dns:53 udp DROPPED policy-deny
 12:11:03 flow frontend:40210 -> api:8080 tcp FORWARDED HTTP GET /healthz 200
