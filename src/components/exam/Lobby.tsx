@@ -1,8 +1,8 @@
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { BookOpen, Clock, Flag, TerminalSquare } from "lucide-react";
 import { DOMAINS, type DomainId } from "@/lib/exam/questions";
-import { useExam, useHydrated, type Session } from "@/lib/exam/store";
+import { sessionRuntime, useExam, useHydrated, type Runtime, type Session } from "@/lib/exam/store";
 
 const STUDY: Record<DomainId, string[]> = {
   cni: [
@@ -45,9 +45,10 @@ export function Lobby() {
   const start = useExam((state) => state.start);
   const navigate = useNavigate();
   const shown: Session | null = hydrated ? session : null;
+  const [runtime, setRuntime] = useState<Runtime>("sim");
 
   function begin(mode: "exam" | "practice") {
-    start(mode);
+    start(mode, runtime);
     void navigate({ to: "/session" });
   }
 
@@ -72,7 +73,30 @@ export function Lobby() {
               desktop works: read the task, switch context, edit the live objects, and use the reference
               only when you need the API.
             </p>
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+            <div className="mt-6 grid max-w-xl grid-cols-2 border border-steel" role="group" aria-label="Cluster runtime">
+              <button
+                type="button"
+                aria-pressed={runtime === "sim"}
+                onClick={() => setRuntime("sim")}
+                className={`px-3 py-3 text-sm font-semibold ${runtime === "sim" ? "bg-steel text-chrome-fg" : "bg-paper text-steel"}`}
+              >
+                Browser simulator
+              </button>
+              <button
+                type="button"
+                aria-pressed={runtime === "local"}
+                onClick={() => setRuntime("local")}
+                className={`px-3 py-3 text-sm font-semibold ${runtime === "local" ? "bg-steel text-chrome-fg" : "bg-paper text-steel"}`}
+              >
+                Local clusters
+              </button>
+            </div>
+            <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
+              {runtime === "sim"
+                ? "kubectl in this page runs against two simulated clusters. Nothing leaves the browser."
+                : "Use your own terminal against kubeconfig contexts cluster1 and cluster2. Check my cluster reads them with kubectl and grades the same tasks. kind is the default; minikube is npm run local:up -- --provider minikube."}
+            </p>
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row">
               <button
                 type="button"
                 onClick={() => begin("exam")}
@@ -93,7 +117,10 @@ export function Lobby() {
                 <Link to="/session" className="font-semibold text-signal underline">
                   Resume {shown.mode === "exam" ? "exam" : "practice"}
                 </Link>
-                <span className="text-muted"> · task {shown.qIndex + 1} of 20</span>
+                <span className="text-muted">
+                  {" "}
+                  · {sessionRuntime(shown) === "local" ? "local clusters" : "simulator"} · task {shown.qIndex + 1} of 20
+                </span>
               </p>
             )}
             <p className="mt-6 max-w-xl text-sm leading-relaxed text-muted">
@@ -183,9 +210,11 @@ data:
 EOF
 kubectl apply -f /tmp/obj.yaml`}</pre>
           <p className="mt-4 max-w-3xl text-sm leading-relaxed text-muted">
-            The clusters are simulated in this browser so every manifest can be graded immediately. There
-            is no kubelet behind the prompt. On the real exam the same commands hit a remote cluster, and
-            paste is often Ctrl+Shift+C / Ctrl+Shift+V inside the remote terminal. Here, ordinary paste works.
+            The browser simulator grades every manifest immediately. There is no kubelet behind that prompt.
+            Local cluster mode keeps the same tasks and the same grader, and points them at two real
+            clusters you start with kind or minikube. Evidence files from /opt/course land in
+            local/workspace/opt/course. On the real exam the same commands hit a remote cluster, and paste
+            is often Ctrl+Shift+C / Ctrl+Shift+V inside the remote terminal. Here, ordinary paste works.
           </p>
         </section>
       </main>

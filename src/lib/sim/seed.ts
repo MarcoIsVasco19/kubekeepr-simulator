@@ -1,4 +1,5 @@
 import type { KubeObject, Shell } from "./model.ts";
+import { NODE_ALIAS_LABEL } from "./nodes.ts";
 
 const COREFILE = `.:53 {
     errors
@@ -94,6 +95,22 @@ function svc(
   };
 }
 
+function ciliumNode(name: string, cidr: string, role: string): KubeObject {
+  return {
+    apiVersion: "cilium.io/v2",
+    kind: "CiliumNode",
+    metadata: {
+      name,
+      labels: {
+        [NODE_ALIAS_LABEL]: name,
+        "kubernetes.io/hostname": name,
+        role,
+      },
+    },
+    spec: { ipam: { podCIDRs: [cidr] } },
+  };
+}
+
 function ciliumConfig(data: Record<string, string>): KubeObject {
   return {
     apiVersion: "v1",
@@ -119,7 +136,10 @@ function baseCluster(podCidrWrong: boolean): KubeObject[] {
     {
       apiVersion: "v1",
       kind: "Node",
-      metadata: { name: "node1", labels: { "kubernetes.io/hostname": "node1", role: "worker" } },
+      metadata: {
+        name: "node1",
+        labels: { "kubernetes.io/hostname": "node1", [NODE_ALIAS_LABEL]: "node1", role: "worker" },
+      },
       spec: { podCIDR: "10.244.1.0/24" },
       status: { conditions: [{ type: "Ready", status: "True" }] },
     },
@@ -128,7 +148,7 @@ function baseCluster(podCidrWrong: boolean): KubeObject[] {
       kind: "Node",
       metadata: {
         name: "node2",
-        labels: { "kubernetes.io/hostname": "node2", role: "egress" },
+        labels: { "kubernetes.io/hostname": "node2", [NODE_ALIAS_LABEL]: "node2", role: "egress" },
       },
       spec: { podCIDR: podCidrWrong ? "10.99.2.0/24" : "10.244.2.0/24" },
       status: { conditions: [{ type: "Ready", status: "True" }] },
@@ -136,10 +156,16 @@ function baseCluster(podCidrWrong: boolean): KubeObject[] {
     {
       apiVersion: "v1",
       kind: "Node",
-      metadata: { name: "node3", labels: { "kubernetes.io/hostname": "node3", role: "worker" } },
+      metadata: {
+        name: "node3",
+        labels: { "kubernetes.io/hostname": "node3", [NODE_ALIAS_LABEL]: "node3", role: "worker" },
+      },
       spec: { podCIDR: "10.244.3.0/24" },
       status: { conditions: [{ type: "Ready", status: "True" }] },
     },
+    ciliumNode("node1", "10.244.1.0/24", "worker"),
+    ciliumNode("node2", podCidrWrong ? "10.99.2.0/24" : "10.244.2.0/24", "egress"),
+    ciliumNode("node3", "10.244.3.0/24", "worker"),
     {
       apiVersion: "crd.projectcalico.org/v1",
       kind: "IPPool",
@@ -239,7 +265,7 @@ export function createShell(): Shell {
     {
       apiVersion: "v1",
       kind: "Node",
-      metadata: { name: "node1", labels: { "kubernetes.io/hostname": "node1" } },
+      metadata: { name: "node1", labels: { "kubernetes.io/hostname": "node1", [NODE_ALIAS_LABEL]: "node1" } },
       spec: { podCIDR: "10.244.1.0/24" },
       status: { conditions: [{ type: "Ready", status: "True" }] },
     },
@@ -274,6 +300,8 @@ export function createShell(): Shell {
 
 kubectl is installed. k is aliased to kubectl.
 Contexts: cluster1 (current), cluster2.
+Nodes are labeled ckne.lab/node=node1|node2|node3. Repair a bad pod CIDR on CiliumNode, not Node.spec.podCIDR.
+Local cluster mode writes this tree to local/workspace/opt/course/.
 
 Write manifests with a heredoc, then apply them:
 
@@ -300,9 +328,9 @@ Packet captures and traces for each task live under /opt/course/<n>/.
 10.244.3.0/24 via 172.18.0.13 dev eth0
 172.18.0.0/16 dev eth0 proto kernel scope link src 172.18.0.11
 
-# node2 was allocated pod CIDR 10.99.2.0/24.
+# CiliumNode node2 spec.ipam.podCIDRs is 10.99.2.0/24.
 # The cluster pod CIDR is 10.244.0.0/16. node1=10.244.1.0/24 node3=10.244.3.0/24.
-# Cross-node traffic to 10.244.2.15 is blackholed.
+# Node.spec.podCIDR is immutable. Cross-node traffic to 10.244.2.15 is blackholed.
 `,
         "/opt/course/3/tcpdump.txt": `tcpdump -ni eth0 host 10.244.2.15
 12:01:01.221 IP 10.244.1.22 > 10.244.2.15: ICMP echo request, id 1, seq 1
@@ -337,4 +365,8 @@ note  during the retry window the pod flipped NotReady
       },
     },
   };
+}
+
+export function workstationFiles(): Record<string, string> {
+  return createShell().world.files;
 }

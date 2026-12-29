@@ -1,4 +1,4 @@
-import { DOMAINS, questions, type Check, type DomainId, type Question } from "./questions";
+import { DOMAINS, questions, type Check, type DomainId, type Question } from "./questions.ts";
 
 export function earned(question: Question, checks: Check[]): number {
   if (checks.length === 0 || checks.some((check) => !check.ok)) return 0;

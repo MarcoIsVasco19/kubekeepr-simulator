@@ -129,6 +129,8 @@ const KIND_ALIAS: Record<string, string> = {
   ciliumbgpadvertisement: "CiliumBGPAdvertisement",
   ciliumloadbalancerippool: "CiliumLoadBalancerIPPool",
   ippoolloadbalancer: "CiliumLoadBalancerIPPool",
+  ciliumnode: "CiliumNode",
+  ciliumnodes: "CiliumNode",
   inferencepool: "InferencePool",
   inferencepools: "InferencePool",
   serviceexport: "ServiceExport",

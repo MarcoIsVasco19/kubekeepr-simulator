@@ -373,7 +373,6 @@ function portList(obj: KubeObject): string {
   if (ports.length === 0) return "";
   return ports
     .map((p) => {
-      const proto = (p.protocol ?? "TCP").replace("TCP", "");
       const node = p.nodePort ? `:${p.nodePort}` : "";
       return `${p.port}${node}/${p.protocol ?? "TCP"}`.replace("//", "/");
     })
