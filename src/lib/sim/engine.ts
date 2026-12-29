@@ -12,6 +12,16 @@ import {
   labelsMatch,
   listObjects,
 } from "./model.ts";
+import {
+  PATCH_TYPES,
+  PatchError,
+  type PatchType,
+  jsonPatch,
+  mergePatch,
+  strategicPatch,
+  supportsStrategic,
+  validatePatched,
+} from "./patch.ts";
 
 const VALUE_FLAGS = new Set([
   "namespace",
@@ -214,43 +224,6 @@ function out(text: string): OutLine[] {
 
 function yamlDump(value: unknown): string {
   return dump(value, { noRefs: true, lineWidth: 120, sortKeys: false });
-}
-
-function deepMerge(base: unknown, patch: unknown): unknown {
-  if (Array.isArray(patch)) {
-    if (isNamedArray(patch) && isNamedArray(base)) {
-      const outArr = base.map((item) => ({ ...item }));
-      for (const item of patch) {
-        const idx = outArr.findIndex((x) => x.name === item.name);
-        if (idx >= 0) outArr[idx] = deepMerge(outArr[idx], item) as { name: string };
-        else outArr.push(item);
-      }
-      return outArr;
-    }
-    return patch;
-  }
-  if (patch && typeof patch === "object") {
-    const src =
-      base && typeof base === "object" && !Array.isArray(base)
-        ? { ...(base as Record<string, unknown>) }
-        : {};
-    for (const key of Object.keys(patch as Record<string, unknown>)) {
-      src[key] = deepMerge(
-        (base as Record<string, unknown> | undefined)?.[key],
-        (patch as Record<string, unknown>)[key],
-      );
-    }
-    return src;
-  }
-  return patch;
-}
-
-function isNamedArray(value: unknown): value is { name: string }[] {
-  return (
-    Array.isArray(value) &&
-    value.length > 0 &&
-    value.every((item) => item && typeof item === "object" && typeof (item as { name?: string }).name === "string")
-  );
 }
 
 function assignClusterIP(shell: Shell, ctx: string, obj: KubeObject, prev?: KubeObject) {
@@ -703,17 +676,40 @@ function kubectl(shell: Shell, argv: string[], stdin: string | null): { lines: O
     const kind = kinds[0];
     const name = pos[2];
     const raw = typeof flags.patch === "string" ? flags.patch : stdin ?? "";
-    if (!kind || !name || !raw) return { lines: err("error: usage: kubectl patch <kind> <name> --type=merge -p '{json}'") };
+    if (!kind || !name || !raw) {
+      return { lines: err("error: usage: kubectl patch <kind> <name> [--type=strategic|merge|json] -p '{json}'") };
+    }
+    const type = (flags.type ?? "strategic") as PatchType;
+    if (!PATCH_TYPES.includes(type)) {
+      return { lines: err(`error: --type must be one of [${PATCH_TYPES.join(" ")}], not "${type}"`) };
+    }
     const namespace = NAMESPACED.has(kind) ? nsOf(flags) : undefined;
     const obj = findObject(shell.world, ctx, kind, namespace, name);
     if (!obj) return { lines: err(`Error from server (NotFound): ${kind.toLowerCase()}s "${name}" not found`) };
+    if (type === "strategic" && !supportsStrategic(obj.apiVersion)) {
+      return {
+        lines: err(
+          `error: application/strategic-merge-patch+json is not supported by ${obj.apiVersion}, Kind=${kind}: the body of the request was in an unknown format - accepted media types include: application/json-patch+json, application/merge-patch+json, application/apply-patch+yaml`,
+        ),
+      };
+    }
+    let patch: unknown;
     try {
-      const patch = JSON.parse(raw) as unknown;
-      const merged = deepMerge(obj, patch) as KubeObject;
-      Object.assign(obj, merged);
-      return { lines: out(`${kind.toLowerCase()}/${name} patched`) };
+      patch = JSON.parse(raw);
     } catch {
       return { lines: err("error: patch must be JSON") };
+    }
+    try {
+      const applyPatch = { json: jsonPatch, merge: mergePatch, strategic: strategicPatch }[type];
+      const next = applyPatch(obj, patch);
+      validatePatched(obj, next);
+      assignClusterIP(shell, ctx, next, obj);
+      const { objects } = shell.world.clusters[ctx];
+      objects[objects.indexOf(obj)] = next;
+      return { lines: out(`${kind.toLowerCase()}/${name} patched`) };
+    } catch (e) {
+      if (e instanceof PatchError) return { lines: err(e.message) };
+      throw e;
     }
   }
 
