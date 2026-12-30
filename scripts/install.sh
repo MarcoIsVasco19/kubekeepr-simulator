@@ -66,12 +66,22 @@ check_tools() {
 }
 
 # npm run dev always uses port 8080. Check first, so a second run stops before it
-# replaces node_modules under a running app.
+# replaces node_modules under a running app. Each address is tried on its own:
+# macOS lets 0.0.0.0 bind while another app holds 127.0.0.1, and localhost can
+# also mean ::1. Other errors, such as no IPv6 on this machine, do not count.
 check_port() {
   node -e '
-    const server = require("node:net").createServer();
-    server.once("error", () => process.exit(1));
-    server.listen(8080, "0.0.0.0", () => server.close());
+    const { createServer } = require("node:net");
+    const tryNext = ([host, ...rest]) => {
+      if (!host) return;
+      const server = createServer();
+      server.once("error", (error) => {
+        if (error.code === "EADDRINUSE") process.exit(1);
+        tryNext(rest);
+      });
+      server.listen(8080, host, () => server.close(() => tryNext(rest)));
+    };
+    tryNext(["0.0.0.0", "127.0.0.1", "::1"]);
   ' && return 0
   echo "Port 8080 is in use. If CKNE Lab is already running, open http://localhost:8080." >&2
   echo "Otherwise stop whatever uses that port and run this script again." >&2
