@@ -1,0 +1,51 @@
+name: Set up Node and dependencies
+description: Node 22, npm ci and, on request, Playwright Chromium. Check the repository out first.
+
+inputs:
+  playwright:
+    description: Set to 'true' to install Playwright Chromium
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Put Homebrew on PATH (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        for prefix in /opt/homebrew /usr/local; do
+          if [ -d "$prefix/bin" ]; then
+            echo "$prefix/bin" >> "$GITHUB_PATH"
+          fi
+        done
+    - uses: actions/setup-node@v4
+      if: runner.environment == 'github-hosted'
+      with:
+        node-version: 22
+        cache: npm
+    - uses: actions/setup-node@v4
+      if: runner.environment != 'github-hosted'
+      with:
+        node-version: 22
+    - name: Verify Node 22
+      shell: bash
+      run: |
+        node -v
+        node -e 'if (!process.versions.node.startsWith("22.")) { console.error("Node 22 is required"); process.exit(1); }'
+    - name: Install dependencies
+      shell: bash
+      run: npm ci
+    - uses: actions/cache@v4
+      if: inputs.playwright == 'true' && runner.environment == 'github-hosted'
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+    - name: Install Playwright Chromium
+      if: inputs.playwright == 'true'
+      shell: bash
+      run: |
+        if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+          npx playwright install --with-deps chromium
+        else
+          npx playwright install chromium
+        fi

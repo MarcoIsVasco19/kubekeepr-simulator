@@ -22,6 +22,12 @@ npm test
 npm run build
 ```
 
+With Playwright's Chromium installed (`npx playwright install chromium`), run the browser tests that need no cluster against that build:
+
+```bash
+npm run e2e:ui
+```
+
 `npm test` includes the solution grader and the local-cluster loader. With the dev server running, `npm run check:auth` runs the auth check that CI also uses.
 
 ## Run the end-to-end tests
@@ -54,9 +60,13 @@ You can also run the parts separately:
 
 | Job | When | What it checks |
 | --- | --- | --- |
-| **Fast checks** | Every pull request and push to `main` | Typecheck, lint, unit tests, shell syntax, production build, auth check |
-| **kind E2E** | Every pull request and push to `main` | The full `npm run e2e:ci` flow |
-| **minikube E2E** | Manually, from **Actions → CI → Run workflow** | Grading from 0 to 100 and back on minikube |
+| **Quality gate** | Every pull request and push to `main` | Typecheck, lint (including shell scripts and workflows), unit tests, production build, auth check, browser tests without a cluster |
+| **kind E2E** | Every night on `main`, on pull requests labelled `e2e`, and manually | The full `npm run e2e:ci` flow |
+| **minikube E2E** | Manually | Grading from 0 to 100 and back on minikube |
+
+Don't merge a pull request while its Quality gate is red. GitHub does not block the merge for you.
+
+Add the `e2e` label when a change touches `exam/`, `local/`, the cluster or exam scripts, or the grader. The kind job then runs on that pull request, and again on every push to it. To start either E2E job by hand, use **Actions → E2E → Run workflow**. The nightly run skips the kind job when `main` has not changed since its last green nightly run.
 
 The kind job covers:
 
@@ -67,4 +77,4 @@ The kind job covers:
 
 The minikube job sets `CKNE_MINIKUBE_CPUS=2` and `CKNE_MINIKUBE_MEMORY=1800` so both clusters fit on one runner.
 
-When an E2E job fails, it uploads `artifacts/e2e/` with the grade output and any Playwright trace. To choose where CI runs, see [CI runners](docs/ci-runners.md).
+When a job fails, it uploads `artifacts/e2e/` with the logs, any grade output and any Playwright trace. To choose where CI runs, see [CI runners](docs/ci-runners.md).
