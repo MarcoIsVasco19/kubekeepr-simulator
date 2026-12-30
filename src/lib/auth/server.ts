@@ -36,6 +36,7 @@ import { getCookie } from "@tanstack/react-start/server";
 import { randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import { ensureDbReady, getPglite } from "../db";
+import { brokerAccountSubject, brokerCallbackPath } from "./broker-callback.server";
 import { emailAndPasswordEnabled } from "./email-password";
 import { GATE_PROVIDER_ID, gateIdentitySessions } from "./gate-session.server";
 import { GROK_PROVIDERS } from "./providers";
@@ -168,6 +169,7 @@ const grokOAuthPlugin = authConfigured
         // `prompt=select_account`, the user always gets the account chooser
         // and can pick (or switch) which account to sign in with.
         authorizationUrlParams: { idp, prompt: "login" },
+        accountSubject: brokerAccountSubject,
       })),
     })
   : null;
@@ -221,6 +223,9 @@ export const auth = betterAuth({
   // Secure + the names ourselves. (Browsers allow Secure cookies on
   // `http://localhost`, so local dev still works.)
   advanced: {
+    // Better Auth 1.7 stopped trusting `x-forwarded-host` by default. The preview
+    // proxy may only pass the public host there; `allowedHosts` still limits it.
+    trustedProxyHeaders: !explicitBaseURL,
     useSecureCookies: false,
     defaultCookieAttributes: { secure: true, sameSite: "lax", path: "/" },
     cookies: {
@@ -236,7 +241,10 @@ export const auth = betterAuth({
 
     // One genericOAuth provider per upstream (when auth is on), all federating
     // to the broker with the SAME client and differing only by the `idp` hint.
-    ...(grokOAuthPlugin ? [grokOAuthPlugin] : []),
+    // `brokerCallbackPath` keeps the callback path the broker has registered.
+    ...(grokOAuthPlugin
+      ? [grokOAuthPlugin, brokerCallbackPath(GROK_PROVIDERS.map((p) => p.providerId))]
+      : []),
 
     // Accept `Authorization: Bearer <session-token>` as an alternative to the
     // cookie. Needed for the LIVE PREVIEW: the app runs in an embedded iframe
