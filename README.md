@@ -15,22 +15,22 @@ Unofficial practice lab for the Certified Kubernetes Network Engineer (CKNE) per
 You need [Node 22+](https://nodejs.org/en/download), [Git](https://git-scm.com/downloads), [Docker](https://docs.docker.com/get-docker/) with about 8 GB of memory, [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) and [kubectl](https://kubernetes.io/docs/tasks/tools/), on macOS or Linux. Windows through WSL2 is untested.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MarcoIsVasco19/sealegs_sim/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/MarcoIsVasco19/kubekeepr-simulator/main/scripts/install.sh | bash
 ```
 
-This downloads the lab into a `sealegs_sim` folder, sets it up and starts it. Open <http://localhost:8080> and choose **Exam desktop**.
+This downloads the lab into a `kubekeepr-simulator` folder, sets it up and starts it. Open <http://localhost:8080> and choose **Exam desktop**.
 
 **No Docker?** The browser simulator needs only Node and Git:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MarcoIsVasco19/sealegs_sim/main/scripts/install.sh | bash -s -- --simulator
+curl -fsSL https://raw.githubusercontent.com/MarcoIsVasco19/kubekeepr-simulator/main/scripts/install.sh | bash -s -- --simulator
 ```
 
 **Prefer to clone it yourself?** The same script works from a clone:
 
 ```bash
-git clone https://github.com/MarcoIsVasco19/sealegs_sim.git
-cd sealegs_sim
+git clone https://github.com/MarcoIsVasco19/kubekeepr-simulator.git
+cd kubekeepr-simulator
 ./scripts/install.sh    # add --simulator for the browser simulator only
 ```
 
@@ -46,7 +46,7 @@ All three modes use the same tasks and the same grader.
 
 ## Everyday commands
 
-Run these in the `sealegs_sim` folder.
+Run these in the `kubekeepr-simulator` folder.
 
 | Command | What it does |
 | --- | --- |

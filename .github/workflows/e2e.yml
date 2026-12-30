@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:
-      group: sealegs-sim-e2e
+      group: kubekeepr-simulator-e2e
       cancel-in-progress: false
     steps:
       # Same SHA-256 checkout as ci.yml. See the comment there.
@@ -118,7 +118,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     concurrency:
-      group: sealegs-sim-e2e
+      group: kubekeepr-simulator-e2e
       cancel-in-progress: false
     env:
       CKNE_PROVIDER: minikube
