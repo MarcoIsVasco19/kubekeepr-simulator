@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { examDesktopStatus, isLoopback } from "./desktop.server.ts";
+import { questions } from "../questions.ts";
+import { examDesktopStatus, isLoopback, openDocOnDesktop } from "./desktop.server.ts";
 
 const PASSWORD = "Ab3dEf9h";
 const dev = { NODE_ENV: "development" };
@@ -93,4 +94,31 @@ test("CKNE_EXAM_STATE points at the file, and an answering port is ready", async
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+const DOC = questions[0].concepts[0].url;
+
+test("a page opens only from this computer, on an enabled server, when a task links to it", async () => {
+  const never = () => assert.fail("a command ran");
+  const refused = [
+    await openDocOnDesktop(dev, "192.168.1.20", DOC, never),
+    await openDocOnDesktop(dev, undefined, DOC, never),
+    await openDocOnDesktop({ NODE_ENV: "production" }, LOCAL, DOC, never),
+  ];
+  for (const url of ["", "https://example.com/", `${DOC}/`, `${DOC}?q=1`, "--version", "file:///etc/passwd"]) {
+    refused.push(await openDocOnDesktop(dev, LOCAL, url, never));
+  }
+  for (const result of refused) assert.equal(result.ok, false);
+});
+
+test("a linked page is passed to Firefox as one argument, and a failure stays generic", async () => {
+  const calls: string[][] = [];
+  const result = await openDocOnDesktop(dev, LOCAL, DOC, async (args) => void calls.push(args));
+  assert.deepEqual(result, { ok: true });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(-3), ["desktop", "firefox-esr", DOC]);
+  const failed = await openDocOnDesktop(dev, LOCAL, DOC, async () => {
+    throw new Error("secret detail");
+  });
+  assert.deepEqual(failed, { ok: false, error: "Firefox could not be opened on the desktop." });
 });

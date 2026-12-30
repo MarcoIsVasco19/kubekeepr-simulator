@@ -19,7 +19,7 @@ k get nodes
 ## Work in the desktop
 
 - **Copy and paste:** click a command in the task to put it on the desktop's clipboard. Paste with `Ctrl+Shift+V` in the terminal and `Ctrl+V` elsewhere.
-- **Documentation:** Firefox opens only the documentation the lab allows. Treat that as an exam rule, not as a security boundary.
+- **Documentation:** each task lists its namespace and concepts above the question. Click one to open its page in the desktop's Firefox. Firefox opens only the documentation the lab allows. Treat that as an exam rule, not as a security boundary.
 
 ## Start, reset and stop
 

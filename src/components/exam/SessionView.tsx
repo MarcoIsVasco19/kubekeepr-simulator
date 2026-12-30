@@ -7,7 +7,7 @@ import { docs } from "@/lib/exam/docs";
 import { DOMAINS, questions } from "@/lib/exam/questions";
 import { sessionRuntime } from "@/lib/exam/session-state";
 import { useExam, type Line, type Session } from "@/lib/exam/store";
-import { EndDialog, SolutionDetails, TaskChecks } from "./SessionParts";
+import { EndDialog, SolutionDetails, TaskChecks, TaskHeader } from "./SessionParts";
 import { TerminalPane } from "./Terminal";
 import type { Grading } from "./useGrading";
 
@@ -207,7 +207,9 @@ export function SessionView({ session, grading }: { session: Session; grading: G
               {DOMAINS.find((domain) => domain.id === question.domain)?.name} · {question.weight}%
             </p>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">{question.title}</h1>
-            <p className="mt-3 font-mono text-xs text-muted">context {question.context}</p>
+            <TaskHeader question={question}>
+              <span className="font-mono text-[0.8125rem]">{question.context}</span>
+            </TaskHeader>
             <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed">{question.prompt}</p>
             {session.mode === "practice" && graded && (
               <TaskChecks checks={checks}>

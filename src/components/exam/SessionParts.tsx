@@ -1,9 +1,63 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import type { Check } from "@/lib/exam/questions";
+import { NAMESPACES_URL, type Check, type DocLink, type Question } from "@/lib/exam/questions";
 import { isLive, sessionRuntime } from "@/lib/exam/session-state";
 import { useExam, type Session } from "@/lib/exam/store";
 import type { Grading } from "./useGrading";
+
+/** Where to work and the documentation for it, above the task text as in the exam. */
+export function TaskHeader({
+  question,
+  children,
+  onOpen,
+}: {
+  question: Question;
+  /** Where to solve the task. */
+  children: ReactNode;
+  /** Opens a link somewhere other than a new browser tab. */
+  onOpen?: (url: string) => void;
+}) {
+  const namespaces = question.namespaces.map((name) => ({ name, url: NAMESPACES_URL }));
+  return (
+    <dl className="mt-4 space-y-2 border-b border-rule pb-4 text-sm leading-relaxed" data-testid="task-header">
+      <div>
+        <dt className="inline font-semibold">Solve this task on:</dt> <dd className="inline">{children}</dd>
+      </div>
+      {namespaces.length > 0 && (
+        <DocLinks label={namespaces.length > 1 ? "Namespaces" : "Namespace"} links={namespaces} onOpen={onOpen} />
+      )}
+      <DocLinks label="Concepts" links={question.concepts} onOpen={onOpen} />
+    </dl>
+  );
+}
+
+function DocLinks({ label, links, onOpen }: { label: string; links: DocLink[]; onOpen?: (url: string) => void }) {
+  return (
+    <div>
+      <dt className="inline font-semibold">{label}:</dt>{" "}
+      <dd className="inline">
+        {links.map((link, index) => (
+          <Fragment key={link.name}>
+            {index > 0 && ", "}
+            <a
+              href={link.url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-link underline-offset-2 hover:underline"
+              onClick={(event) => {
+                if (!onOpen) return;
+                event.preventDefault();
+                onOpen(link.url);
+              }}
+            >
+              {link.name}
+            </a>
+          </Fragment>
+        ))}
+      </dd>
+    </div>
+  );
+}
 
 export function TaskChecks({ checks, children }: { checks: Check[]; children?: ReactNode }) {
   return (

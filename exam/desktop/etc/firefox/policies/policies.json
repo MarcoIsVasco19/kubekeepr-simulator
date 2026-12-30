@@ -13,6 +13,7 @@
         "https://istio.io/latest/docs",
         "https://istio.io/latest/docs/*",
         "https://gateway-api.sigs.k8s.io/*",
+        "https://gateway-api-inference-extension.sigs.k8s.io/*",
         "https://docs.tigera.io/calico",
         "https://docs.tigera.io/calico/*",
         "https://github.com/k8snetworkplumbingwg/multus-cni",

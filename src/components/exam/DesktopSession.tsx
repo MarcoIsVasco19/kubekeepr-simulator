@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Copy, Flag, Maximize, RotateCw } from "lucide-react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
+import { openExamDoc } from "@/lib/exam/desktop";
 import { DOMAINS, questions } from "@/lib/exam/questions";
 import { minutesLeft, timeWarning } from "@/lib/exam/session-state";
 import { useExam, type Session } from "@/lib/exam/store";
 import { copySpans, taskText } from "@/lib/exam/task-text";
-import { EndDialog, SolutionDetails, TaskChecks } from "./SessionParts";
+import { EndDialog, SolutionDetails, TaskChecks, TaskHeader } from "./SessionParts";
 import { useDesktop, type Desktop } from "./useDesktop";
 import type { Grading } from "./useGrading";
 import { useWideScreen } from "./useWideScreen";
@@ -252,6 +253,17 @@ function TaskPanel({ session, grading, desktop }: { session: Session; grading: G
     else setNote("Could not copy. The desktop is not connected.");
   }
 
+  async function openDoc(url: string) {
+    setNote("Opening the page in Firefox on the desktop…");
+    const result = await openExamDoc({ data: url }).catch(() => ({
+      ok: false as const,
+      error: "The lab server is not answering.",
+    }));
+    if (result.ok) setNote(`Opened in Firefox on the desktop: ${url}`);
+    else if (desktop.copy(url)) setNote(`${result.error} The address is on the desktop's clipboard: ${url}`);
+    else setNote(result.error);
+  }
+
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
@@ -259,16 +271,16 @@ function TaskPanel({ session, grading, desktop }: { session: Session; grading: G
           {DOMAINS.find((domain) => domain.id === question.domain)?.name} · {question.weight}%
         </p>
         <h1 className="mt-2 text-xl font-semibold tracking-tight">{question.title}</h1>
-        <div className="mt-4 border border-steel bg-paper-2 p-3 text-sm">
-          <p>Work on the exam host. In the desktop terminal, run:</p>
+        <TaskHeader question={question} onOpen={(url) => void openDoc(url)}>
           <button
             type="button"
-            className="mt-2 inline-flex items-center gap-2 bg-steel px-3 py-2 font-mono text-sm text-chrome-fg"
+            title="Copy"
+            className="inline-flex items-center gap-2 bg-steel px-2 py-1 font-mono text-[0.8125rem] text-chrome-fg"
             onClick={() => void copy(HOST_COMMAND)}
           >
             {HOST_COMMAND} <Copy className="size-3" aria-hidden />
           </button>
-        </div>
+        </TaskHeader>
         <p className="mt-4 text-sm leading-relaxed break-words whitespace-pre-wrap">
           {copySpans(taskText(question.prompt, "desktop")).map((span, index) =>
             span.copy ? (

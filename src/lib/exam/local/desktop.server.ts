@@ -1,10 +1,16 @@
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { join } from "node:path";
-import type { DesktopStatus } from "../desktop.ts";
+import { promisify } from "node:util";
+import type { DesktopStatus, OpenDocResult } from "../desktop.ts";
+import { NAMESPACES_URL, questions } from "../questions.ts";
 import { localGradingEnabled } from "./live-grade.ts";
 
 const PROBE_TIMEOUT_MS = 2_000;
+const OPEN_TIMEOUT_MS = 10_000;
+const DESKTOP_DISABLED = "The exam desktop only works in a browser on the computer that runs the lab.";
+const DOC_URLS = new Set([NAMESPACES_URL, ...questions.flatMap(({ concepts }) => concepts.map(({ url }) => url))]);
 
 type DesktopEnv = { NODE_ENV?: string; CKNE_LOCAL?: string; CKNE_EXAM_STATE?: string };
 
@@ -44,7 +50,7 @@ export async function examDesktopStatus(
   if (!localGradingEnabled(env) || !isLoopback(clientIp)) {
     return {
       state: "disabled",
-      message: "The exam desktop only works in a browser on the computer that runs the lab.",
+      message: DESKTOP_DISABLED,
     };
   }
   let text: string;
@@ -62,4 +68,26 @@ export async function examDesktopStatus(
     return { state: "down", message: `The exam desktop is not answering on port ${state.port}.` };
   }
   return { state: "ready", ...state };
+}
+
+async function docker(args: string[]): Promise<void> {
+  await promisify(execFile)("docker", args, { timeout: OPEN_TIMEOUT_MS });
+}
+
+/** Open one of the tasks' documentation links in the desktop's Firefox. No shell. */
+export async function openDocOnDesktop(
+  env: DesktopEnv,
+  clientIp: string | undefined,
+  url: string,
+  run: (args: string[]) => Promise<void> = docker,
+): Promise<OpenDocResult> {
+  if (!localGradingEnabled(env) || !isLoopback(clientIp)) return { ok: false, error: DESKTOP_DISABLED };
+  if (!DOC_URLS.has(url)) return { ok: false, error: "That page is not linked from a task." };
+  try {
+    // Detached, because the first Firefox keeps running. Later ones hand the page to it and exit.
+    await run(["compose", "-p", "ckne-exam", "exec", "-d", "-u", "candidate", "-e", "DISPLAY=:1", "desktop", "firefox-esr", url]);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Firefox could not be opened on the desktop." };
+  }
 }
