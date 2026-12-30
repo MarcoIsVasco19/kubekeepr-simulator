@@ -42,7 +42,7 @@ setting and runs with this repository's secrets.
   `mismatched algorithms: client sha1; server sha256`.
 - CI chooses a free localhost port at runtime for the dev server and for each
   production preview.
-- The concurrency group `sealegs-sim-e2e` lets one cluster job run at a time.
+- The concurrency group `kubekeepr-simulator-e2e` lets one cluster job run at a time.
   GitHub keeps one waiting job in that group: a newer one replaces it.
 - The nightly run starts at 02:17 UTC.
 

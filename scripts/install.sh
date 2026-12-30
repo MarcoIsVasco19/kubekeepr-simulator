@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Set up CKNE Lab and start it. Works from a clone, or piped into bash, in which
-# case it clones into ./sealegs_sim first. Installs npm packages only: missing
+# case it clones into ./kubekeepr-simulator first. Installs npm packages only: missing
 # system tools are listed, never installed. Keep it compatible with bash 3.2.
 set -euo pipefail
 
-REPO_URL="https://github.com/MarcoIsVasco19/sealegs_sim.git"
-CLONE_DIR="sealegs_sim"
+REPO_URL="https://github.com/MarcoIsVasco19/kubekeepr-simulator.git"
+CLONE_DIR="kubekeepr-simulator"
 
 usage() {
   cat <<'USAGE'
