@@ -150,6 +150,12 @@ export default defineConfig(({ command, isPreview }) => ({
     host: "0.0.0.0",
     port: 8080,
     strictPort: true,
+    fs: {
+      // The dev server listens on every interface and serves project files, and
+      // local/exam holds the exam desktop's keys and an admin kubeconfig.
+      // The first entries repeat Vite's defaults.
+      deny: [".env", ".env.*", "*.{crt,pem,key,p12,pfx,cer,der}", ".npmrc", ".yarnrc.yml", "**/.git/**", "**/local/exam/**"],
+    },
   },
   preview: {
     host: "127.0.0.1",

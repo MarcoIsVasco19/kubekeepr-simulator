@@ -173,6 +173,7 @@ jobs:
           bash -n scripts/ci-require-docker.sh
           bash -n scripts/ci-install-tools.sh
           bash -n scripts/ci-clean-clusters.sh
+          for script in scripts/exam-*.sh scripts/e2e-exam.sh exam/*/*.sh; do bash -n "$script"; done
       - run: npm run build
       - name: Auth invariant
         run: |

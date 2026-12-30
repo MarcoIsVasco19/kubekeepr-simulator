@@ -1,0 +1,6 @@
+
+# CKNE exam host
+. /usr/share/bash-completion/bash_completion
+. /usr/share/bash-completion/completions/kubectl
+alias k=kubectl
+complete -o default -F __start_kubectl k

@@ -76,3 +76,11 @@ ckne_label_nodes() {
     return 1
   fi
 }
+
+# Present while the lab is being created or seeded. exam-up.sh reseeds when it
+# finds one, so an interrupted run is never taken for a finished lab. It lives
+# outside local/exam because exam:down deletes that folder.
+ckne_seeding_marker() {
+  mkdir -p "$(ckne_root)/local/workspace"
+  echo "$(ckne_root)/local/workspace/.seeding"
+}

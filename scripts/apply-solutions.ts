@@ -3,6 +3,9 @@
  * Reuses questions[].solution — the same scripts solve.test.ts grades in the simulator.
  *
  * Simulator paths under /opt/course are rewritten to local/workspace/opt/course.
+ *
+ * With --via-desktop, each script instead runs the way a candidate works: from
+ * the exam desktop, over ssh, on ckne1. Paths stay as the task states them.
  */
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -19,16 +22,28 @@ export function liveSolution(script: string): string {
     .replaceAll("/opt/course/", COURSE_PREFIX);
 }
 
-export function applyOfficialSolutions(root = projectRoot()): void {
-  materializeWorkspace(root);
-  for (const question of questions) {
-    const script = liveSolution(question.solution);
-    console.log(`Applying task ${question.n}: ${question.title}`);
-    const result = spawnSync("bash", ["-lc", `set -euo pipefail\n${script}`], {
+const DESKTOP_SSH = ["compose", "-p", "ckne-exam", "exec", "-T", "-u", "candidate", "desktop", "ssh", "ckne1", "bash", "-se"];
+
+function runSolution(solution: string, root: string, viaDesktop: boolean) {
+  if (viaDesktop) {
+    return spawnSync("docker", DESKTOP_SSH, {
       cwd: root,
-      stdio: "inherit",
-      env: process.env,
+      input: `set -euo pipefail\n${solution}\n`,
+      stdio: ["pipe", "inherit", "inherit"],
     });
+  }
+  return spawnSync("bash", ["-lc", `set -euo pipefail\n${liveSolution(solution)}`], {
+    cwd: root,
+    stdio: "inherit",
+    env: process.env,
+  });
+}
+
+export function applyOfficialSolutions(root = projectRoot(), viaDesktop = false): void {
+  if (!viaDesktop) materializeWorkspace(root);
+  for (const question of questions) {
+    console.log(`Applying task ${question.n}: ${question.title}`);
+    const result = runSolution(question.solution, root, viaDesktop);
     if (result.status !== 0) {
       throw new Error(`solution for task ${question.n} (${question.id}) failed with exit ${result.status}`);
     }
@@ -37,7 +52,7 @@ export function applyOfficialSolutions(root = projectRoot()): void {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    applyOfficialSolutions();
+    applyOfficialSolutions(projectRoot(), process.argv.includes("--via-desktop"));
   } catch (error) {
     console.error(error instanceof Error ? error.message : "apply solutions failed");
     process.exit(1);

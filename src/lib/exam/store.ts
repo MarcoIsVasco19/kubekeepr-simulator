@@ -4,12 +4,13 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { GradeReport } from "./local/grade";
 import type { Shell } from "../sim/model";
 import { createShell } from "../sim/seed";
+import { isLive } from "./session-state";
 
 export const EXAM_MS = 120 * 60 * 1000;
 
 export type Line = { stream: "cmd" | "out" | "err"; text: string };
 
-export type Runtime = "sim" | "local";
+export type Runtime = "sim" | "local" | "desktop";
 
 export type Session = {
   mode: "exam" | "practice";
@@ -25,10 +26,6 @@ export type Session = {
   scroll: Line[];
   shell: Shell;
 };
-
-export function sessionRuntime(session: Session): Runtime {
-  return session.runtime === "local" ? "local" : "sim";
-}
 
 type Store = {
   session: Session | null;
@@ -65,7 +62,7 @@ export const useExam = create<Store>()(
               {
                 stream: "out",
                 text:
-                  runtime === "local"
+                  isLive(runtime)
                     ? "Local clusters. Contexts cluster1 and cluster2. Evidence: local/workspace/opt/course.\nUse Check my cluster to grade the live objects."
                     : "CKNE lab workstation. k is kubectl. Contexts: cluster1, cluster2.\nEvidence for each task is under /opt/course/. Type help.",
               },

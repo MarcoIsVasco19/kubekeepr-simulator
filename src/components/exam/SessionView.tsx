@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { BookOpen, ChevronLeft, ChevronRight, Flag, StickyNote, TerminalSquare } from "lucide-react";
+import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
 import { applyManifestText, execLine, execScript, interrupt, promptFor, writeEditedFile } from "@/lib/sim/engine";
 import type { EditRequest } from "@/lib/sim/model";
 import { docs } from "@/lib/exam/docs";
-import { gradeLocalClusters } from "@/lib/exam/grade-local";
-import type { GradeReport } from "@/lib/exam/local/grade";
 import { DOMAINS, questions } from "@/lib/exam/questions";
-import { PASS_MARK, domainEarned, earned, roundScore, totalEarned } from "@/lib/exam/score";
-import { sessionRuntime, useExam, type Line, type Session } from "@/lib/exam/store";
+import { sessionRuntime } from "@/lib/exam/session-state";
+import { useExam, type Line, type Session } from "@/lib/exam/store";
+import { EndDialog, SolutionDetails, TaskChecks } from "./SessionParts";
 import { TerminalPane } from "./Terminal";
+import type { Grading } from "./useGrading";
 
 type Tab = "task" | "shell" | "docs" | "notes" | "index";
 
@@ -26,72 +26,20 @@ function clock(ms: number): string {
   return `${pad(h)}:${pad(m)}:${pad(s)}`;
 }
 
-export function SessionView({ session }: { session: Session }) {
+export function SessionView({ session, grading }: { session: Session; grading: Grading }) {
   const update = useExam((state) => state.update);
-  const abandon = useExam((state) => state.abandon);
   const [tab, setTab] = useState<Tab>("task");
   const [pane, setPane] = useState<"shell" | "docs" | "notes">("shell");
   const [editor, setEditor] = useState<EditRequest | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [docId, setDocId] = useState(docs[0]?.id ?? "shell");
   const [docQuery, setDocQuery] = useState("");
-  const [now, setNow] = useState(() => Date.now());
-  const [checking, setChecking] = useState(false);
-  const [clusterError, setClusterError] = useState<string | null>(null);
 
   const question = questions[session.qIndex] ?? questions[0];
   const ended = session.endedAt !== null;
   const locked = ended && session.mode === "exam";
   const isLocal = sessionRuntime(session) === "local";
-  const localReport = session.localReport ?? null;
-  const gradedLive = !isLocal || localReport !== null;
-
-  async function pullCluster(): Promise<GradeReport | null> {
-    setChecking(true);
-    setClusterError(null);
-    try {
-      const result = await gradeLocalClusters();
-      if (!result.ok) {
-        setClusterError(result.error || "Could not read the local clusters");
-        return null;
-      }
-      return result.report;
-    } catch (error) {
-      setClusterError(error instanceof Error ? error.message : "Could not read the local clusters");
-      return null;
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  async function checkCluster() {
-    const report = await pullCluster();
-    if (!report) return;
-    update((state) => ({
-      ...state,
-      checkedAt: Date.now(),
-      localReport: report,
-    }));
-  }
-
-  const grades = useMemo(() => {
-    if (!isLocal) return questions.map((item) => item.grade(session.shell));
-    const byId = new Map(localReport?.tasks.map((task) => [task.id, task.checks]) ?? []);
-    return questions.map((item) => byId.get(item.id) ?? []);
-  }, [isLocal, localReport, session.shell]);
-  const score = roundScore(totalEarned(grades));
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  useEffect(() => {
-    if (session.mode !== "exam" || !session.deadline || session.endedAt) return;
-    if (now >= session.deadline) {
-      update((current) => ({ ...current, endedAt: current.endedAt ?? Date.now() }));
-    }
-  }, [now, session.deadline, session.endedAt, session.mode, update]);
+  const { now, graded, grades, score, checking, error: clusterError } = grading;
 
   function run(text: string) {
     if (locked) return;
@@ -154,23 +102,7 @@ export function SessionView({ session }: { session: Session }) {
   }
 
   async function endSession() {
-    if (isLocal) {
-      const report = await pullCluster();
-      if (!report) {
-        setConfirm(false);
-        return;
-      }
-      const stamped = Date.now();
-      update((state) => ({
-        ...state,
-        checkedAt: stamped,
-        endedAt: stamped,
-        localReport: report,
-      }));
-      setConfirm(false);
-      return;
-    }
-    update((state) => ({ ...state, endedAt: Date.now() }));
+    await grading.end();
     setConfirm(false);
   }
 
@@ -199,20 +131,6 @@ export function SessionView({ session }: { session: Session }) {
     return `${page.title} ${page.group} ${page.body}`.toLowerCase().includes(q);
   });
 
-  if (ended) {
-    return (
-      <Report
-        session={session}
-        grades={grades}
-        score={score}
-        onClose={() => {
-          if (session.mode === "practice") update((state) => ({ ...state, endedAt: null }));
-        }}
-        onAbandon={abandon}
-      />
-    );
-  }
-
   const checks = grades[question.n - 1] ?? [];
 
   return (
@@ -229,14 +147,14 @@ export function SessionView({ session }: { session: Session }) {
           {question.n}. {question.title}
           <span className="text-term-dim"> · {question.weight}%</span>
         </p>
-        {session.mode === "practice" && gradedLive && (
+        {session.mode === "practice" && graded && (
           <p className="hidden font-mono text-sm text-term-dim md:block">{score}/100</p>
         )}
         {isLocal && (
           <button
             type="button"
             className="hidden border border-chrome-fg px-3 py-2 text-sm font-semibold md:inline-block"
-            onClick={() => void checkCluster()}
+            onClick={() => void grading.check()}
             disabled={checking}
           >
             {checking ? "Checking…" : "Check my cluster"}
@@ -263,7 +181,7 @@ export function SessionView({ session }: { session: Session }) {
           {questions.map((item, index) => {
             const active = index === session.qIndex;
             const flagged = session.flags.includes(item.n);
-            const done = gradedLive && session.mode === "practice" && grades[index].every((check) => check.ok);
+            const done = graded && session.mode === "practice" && grades[index].every((check) => check.ok);
             return (
               <button
                 key={item.id}
@@ -288,44 +206,31 @@ export function SessionView({ session }: { session: Session }) {
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">{question.title}</h1>
             <p className="mt-3 font-mono text-xs text-muted">context {question.context}</p>
             <p className="mt-4 whitespace-pre-wrap text-sm leading-relaxed">{question.prompt}</p>
-            {session.mode === "practice" && gradedLive && (
-              <div className="mt-6 border border-rule bg-paper-2 p-3">
-                <p className="text-sm font-semibold">This task</p>
-                <ul className="mt-2 space-y-1 text-sm">
-                  {checks.map((check) => (
-                    <li key={check.label} className={check.ok ? "text-ok" : "text-muted"}>
-                      {check.ok ? "Pass" : "Open"} · {check.label}
-                    </li>
-                  ))}
-                </ul>
+            {session.mode === "practice" && graded && (
+              <TaskChecks checks={checks}>
                 {!isLocal && (
                   <button type="button" className="mt-3 text-sm font-semibold text-signal underline" onClick={applySolution}>
                     Apply the solution
                   </button>
                 )}
-              </div>
+              </TaskChecks>
             )}
             {isLocal && (
               <button
                 type="button"
                 className="mt-6 bg-signal px-4 py-3 text-sm font-semibold text-signal-ink md:hidden"
-                onClick={() => void checkCluster()}
+                onClick={() => void grading.check()}
                 disabled={checking}
               >
                 {checking ? "Checking…" : "Check my cluster"}
               </button>
             )}
-            {session.mode === "practice" && isLocal && !gradedLive && (
+            {session.mode === "practice" && isLocal && !graded && (
               <p className="mt-4 text-sm leading-relaxed text-muted">
                 Check my cluster grades the live contexts. The browser shell is not connected in this mode.
               </p>
             )}
-            {session.mode === "practice" && isLocal && (
-              <details className="mt-4 border border-rule p-3">
-                <summary className="cursor-pointer text-sm font-semibold">Show the solution</summary>
-                <pre className="mt-3 overflow-x-auto font-mono text-xs leading-relaxed">{question.solution}</pre>
-              </details>
-            )}
+            {session.mode === "practice" && isLocal && <SolutionDetails text={question.solution} />}
           </div>
           <div className="flex items-center gap-2 border-t border-rule px-3 py-2">
             <button
@@ -387,7 +292,7 @@ export function SessionView({ session }: { session: Session }) {
             checking={checking}
             clusterError={clusterError}
             checkedAt={session.checkedAt}
-            onCheck={() => void checkCluster()}
+            onCheck={() => void grading.check()}
           />
         </section>
       </div>
@@ -445,26 +350,12 @@ export function SessionView({ session }: { session: Session }) {
       </nav>
 
       {confirm && (
-        <div className="fixed inset-0 z-30 flex items-end justify-center bg-steel/80 p-4 md:items-center">
-          <div className="w-full max-w-md border border-rule bg-paper p-5">
-            <h2 className="text-xl font-semibold">End and score?</h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted">
-              {isLocal
-                ? "Ending reads cluster1 and cluster2 with kubectl and scores that state. If the clusters cannot be read, you stay on this task."
-                : session.mode === "exam"
-                  ? "The clock stops. Solutions open after you end. You can start a clean attempt from the front page."
-                  : "You'll get the full report. Practice can jump back into the same clusters afterwards."}
-            </p>
-            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <button type="button" className="px-4 py-3 text-sm" onClick={() => setConfirm(false)}>
-                Keep working
-              </button>
-              <button type="button" className="bg-signal px-4 py-3 text-sm font-semibold text-signal-ink" onClick={() => void endSession()}>
-                End and score
-              </button>
-            </div>
-          </div>
-        </div>
+        <EndDialog
+          session={session}
+          checking={checking}
+          onCancel={() => setConfirm(false)}
+          onEnd={() => void endSession()}
+        />
       )}
     </div>
   );
@@ -648,118 +539,5 @@ function MobileTab({ active, label, onClick }: { active: boolean; label: string;
     <button type="button" onClick={onClick} className={`py-3 text-xs font-medium ${active ? "text-signal" : "text-muted"}`}>
       {label}
     </button>
-  );
-}
-
-function Report({
-  session,
-  grades,
-  score,
-  onClose,
-  onAbandon,
-}: {
-  session: Session;
-  grades: { label: string; ok: boolean }[][];
-  score: number;
-  onClose: () => void;
-  onAbandon: () => void;
-}) {
-  const passed = score >= PASS_MARK;
-  const [open, setOpen] = useState<number | null>(session.qIndex);
-  return (
-    <div className="min-h-screen bg-paper text-ink">
-      <header className="bg-steel px-4 py-3 text-chrome-fg">
-        <p className="font-mono text-sm">CKNE Lab · {session.mode === "exam" ? "exam" : "practice"} report</p>
-      </header>
-      <main className="mx-auto max-w-3xl px-4 py-8">
-        <p className="font-mono text-xs tracking-widest text-muted">SCORE</p>
-        <p className="mt-2 font-mono text-6xl font-medium tracking-tight">
-          {score}
-          <span className="text-2xl text-muted">/100</span>
-        </p>
-        <p className={`mt-3 inline-block px-2 py-1 text-sm font-semibold ${passed ? "bg-ok text-ok-ink" : "bg-signal text-signal-ink"}`}>
-          {passed ? "Pass mark reached" : "Below the 66 pass mark"}
-        </p>
-        <div className="mt-8 space-y-3">
-          {DOMAINS.map((domain) => {
-            const got = domainEarned(grades, domain.id);
-            return (
-              <div key={domain.id}>
-                <div className="flex justify-between text-sm">
-                  <span>{domain.name}</span>
-                  <span className="font-mono">
-                    {roundScore(got)}/{domain.weight}
-                  </span>
-                </div>
-                <div className="mt-1 h-2 bg-paper-2">
-                  <div className="h-full bg-steel" style={{ width: `${Math.min(100, (got / domain.weight) * 100)}%` }} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <ol className="mt-10 divide-y divide-rule border-y border-rule">
-          {questions.map((question, index) => {
-            const checks = grades[index] ?? [];
-            const points = roundScore(earned(question, checks));
-            const expanded = open === index;
-            return (
-              <li key={question.id}>
-                <button
-                  type="button"
-                  className="flex w-full items-baseline gap-3 py-3 text-left"
-                  onClick={() => setOpen(expanded ? null : index)}
-                >
-                  <span className="w-6 font-mono text-sm text-muted">{question.n}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">{question.title}</span>
-                    <span className="text-xs text-muted">{question.weight}% · {points} pts</span>
-                  </span>
-                </button>
-                {expanded && (
-                  <div className="pb-4 pl-9">
-                    <ul className="space-y-1 text-sm">
-                      {checks.map((check) => (
-                        <li key={check.label} className={check.ok ? "text-ok" : "text-signal"}>
-                          {check.ok ? "Pass" : "Miss"} · {check.label}
-                        </li>
-                      ))}
-                    </ul>
-                    <h3 className="mt-4 text-sm font-semibold">Solution</h3>
-                    <pre className="mt-2 overflow-x-auto bg-term p-3 font-mono text-xs leading-relaxed text-term-fg">
-                      {question.solution}
-                    </pre>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-
-        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-          {session.mode === "practice" && (
-            <button type="button" className="border border-steel px-4 py-3 text-sm font-semibold" onClick={onClose}>
-              Back to the clusters
-            </button>
-          )}
-          <Link to="/" onClick={onAbandon} className="bg-steel px-4 py-3 text-center text-sm font-semibold text-chrome-fg">
-            New attempt
-          </Link>
-        </div>
-        <p className="mt-6 flex flex-wrap gap-4 text-xs text-muted">
-          <span className="inline-flex items-center gap-1">
-            <TerminalSquare className="size-3" aria-hidden />{" "}
-            {sessionRuntime(session) === "local" ? "live clusters graded from object state" : "shell graded from object state"}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <BookOpen className="size-3" aria-hidden /> solutions are lab write-ups, not an answer key leak
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <StickyNote className="size-3" aria-hidden /> notepad is kept until you start over
-          </span>
-        </p>
-      </main>
-    </div>
   );
 }

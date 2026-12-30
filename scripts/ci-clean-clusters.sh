@@ -10,6 +10,11 @@ for prefix in /opt/homebrew /usr/local; do
 done
 export PATH="${HOME}/.local/bin:${PATH}"
 
+# The exam host sits on kind's network, so it goes before the clusters.
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  docker compose -p ckne-exam down --remove-orphans >/dev/null 2>&1 || true
+fi
+
 if command -v kind >/dev/null 2>&1; then
   kind delete cluster --name cluster1 >/dev/null 2>&1 || true
   kind delete cluster --name cluster2 >/dev/null 2>&1 || true

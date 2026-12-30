@@ -1,0 +1,106 @@
+# Remote desktop exam mode. Start it with `npm run exam:up`, which creates the
+# secrets in local/exam and the kind clusters this file expects.
+name: ckne-exam
+
+services:
+  desktop:
+    build: ./desktop
+    hostname: base
+    init: true
+    restart: on-failure:3
+    networks: [exam]
+    ports:
+      - "127.0.0.1:${CKNE_DESKTOP_PORT:-6901}:6901"
+    # The entrypoint needs these to block private networks, copy the secrets and
+    # switch to candidate. Everything after that runs without capabilities.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, NET_ADMIN, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    pids_limit: 2048
+    # Firefox tabs crash with Docker's default of 64 MB. Counts towards mem_limit.
+    shm_size: 1g
+    volumes:
+      - {
+          type: bind,
+          source: ../local/exam/vnc-password,
+          target: /run/ckne/vnc-password,
+          read_only: true,
+          bind: { create_host_path: false },
+        }
+      - {
+          type: bind,
+          source: ../local/exam/ssh/id_ed25519,
+          target: /run/ckne/id_ed25519,
+          read_only: true,
+          bind: { create_host_path: false },
+        }
+      - {
+          type: bind,
+          source: ../local/exam/ssh/host_ed25519.pub,
+          target: /run/ckne/host_ed25519.pub,
+          read_only: true,
+          bind: { create_host_path: false },
+        }
+    healthcheck:
+      test: [CMD, ckne-healthcheck]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+  host:
+    build: ./host
+    hostname: ckne1
+    init: true
+    restart: on-failure:3
+    networks:
+      exam: { aliases: [ckne1] }
+      kind: {}
+    mem_limit: 512m
+    pids_limit: 512
+    volumes:
+      - {
+          type: bind,
+          source: ../local/exam/kubeconfig,
+          target: /run/ckne/kubeconfig,
+          read_only: true,
+          bind: { create_host_path: false },
+        }
+      - {
+          type: bind,
+          source: ../local/exam/ssh/id_ed25519.pub,
+          target: /run/ckne/id_ed25519.pub,
+          read_only: true,
+          bind: { create_host_path: false },
+        }
+      - {
+          type: bind,
+          source: ../local/exam/ssh/host_ed25519,
+          target: /run/ckne/host_ed25519,
+          read_only: true,
+          bind: { create_host_path: false },
+        }
+      - {
+          type: bind,
+          source: ../local/workspace/opt/course,
+          target: /opt/course,
+          read_only: true,
+          bind: { create_host_path: false },
+        }
+    healthcheck:
+      test: [CMD, ckne-healthcheck]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+networks:
+  exam:
+    # The entrypoint only blocks private IPv4 ranges.
+    enable_ipv6: false
+  # Created by kind. Only host joins it.
+  kind:
+    external: true
