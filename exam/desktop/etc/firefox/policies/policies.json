@@ -1,0 +1,41 @@
+{
+  "policies": {
+    "WebsiteFilter": {
+      "Block": ["<all_urls>"],
+      "Exceptions": [
+        "file:///usr/share/ckne/*",
+        "https://kubernetes.io/docs",
+        "https://kubernetes.io/docs/*",
+        "https://kubernetes.io/search/*",
+        "https://kubernetes.io/blog",
+        "https://kubernetes.io/blog/*",
+        "https://docs.cilium.io/*",
+        "https://istio.io/latest/docs",
+        "https://istio.io/latest/docs/*",
+        "https://gateway-api.sigs.k8s.io/*",
+        "https://docs.tigera.io/calico",
+        "https://docs.tigera.io/calico/*",
+        "https://github.com/k8snetworkplumbingwg/multus-cni",
+        "https://github.com/k8snetworkplumbingwg/multus-cni/*"
+      ]
+    },
+    "Homepage": {
+      "URL": "file:///usr/share/ckne/docs.html",
+      "Locked": true,
+      "StartPage": "homepage"
+    },
+    "NewTabPage": false,
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "SkipTermsOfUse": true,
+    "DontCheckDefaultBrowser": true,
+    "DisableAppUpdate": true,
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisableFirefoxAccounts": true,
+    "DisablePocket": true,
+    "SearchSuggestEnabled": false,
+    "OfferToSaveLogins": false,
+    "InstallAddonsPermission": { "Default": false }
+  }
+}

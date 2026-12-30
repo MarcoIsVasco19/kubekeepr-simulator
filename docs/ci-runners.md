@@ -160,7 +160,9 @@ gh variable set CI_RUNNER --body '"ubuntu-latest"' -R MarcoIsVasco19/sealegs_sim
   that action initializes a SHA-1 repository and the fetch then fails with
   `mismatched algorithms: client sha1; server sha256`.
 
-Cluster names stay `cluster1` and `cluster2`. Every cluster job deletes
-leftover clusters before it starts and again in an `always()` step. The
+Cluster names stay `cluster1` and `cluster2`, and the exam desktop's compose
+project stays `ckne-exam`. On a runner that is also your workstation, a CI run
+therefore removes a lab you have open there. Every cluster job deletes
+leftover clusters and the desktop before it starts and again in an `always()` step. The
 workflow concurrency group `sealegs-sim-ci` lets only one CI run use the
 runner at a time, so two runs cannot fight over those clusters.

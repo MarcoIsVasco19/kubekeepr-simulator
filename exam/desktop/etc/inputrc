@@ -1,0 +1,3 @@
+set bell-style none
+# Ctrl+W closes the candidate's own browser tab, so the exam uses Ctrl+Alt+W.
+"\e\C-w": unix-word-rubout

@@ -32,9 +32,14 @@ Baselines are only what has actually been observed; targets and dates are propos
 - **Measure:** local:up, then seed, then grade works on kind, and on minikube when run on demand.
 - **Guardrail:** setup time and RAM must not grow.
 
+### Exam desktop (exam/, scripts/exam-*.sh)
+
+- **Measure:** every official solution, run from the desktop over ssh, scores 100/100 in CI, and a reset returns to 0/100.
+- **Guardrails:** fits in Docker Desktop with 8 GB next to both kind clusters; reachable from loopback only; no code or content from BSL-licensed simulators.
+
 ### Web UI
 
-- **Measure:** both modes work end to end in Playwright.
+- **Measure:** all three modes work end to end in Playwright.
 - **Guardrails:** no cluster data leaves the server; the mobile layout doesn't overflow.
 
 ### CI/QA
@@ -50,3 +55,7 @@ Baselines are only what has actually been observed; targets and dates are propos
 ## How new ideas are evaluated
 
 For each new feature request or idea (for example adding real Cilium, a new simulator or new tasks), first write it as a claim that could turn out false. Decide what evidence would confirm or rule it out, and name which goal and principle it serves. Then check the cheapest evidence first: the codebase, the official CNCF/CKNE curriculum, the upstream Kubernetes, Cilium and Gateway API docs, and a small prototype or CI measurement. The verdict is build, cheap test first (with a pass threshold), or drop, backed by two or three sourced facts. Unknowns are marked as unknown, never made up.
+
+## Changes
+
+- **2026-12-29:** added the exam desktop subsystem. The Web UI measure used to read "both modes work end to end in Playwright". Reason: the remote desktop is now the main exam mode, and the browser simulator stays as the no-install one.

@@ -1,6 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { DesktopSession } from "@/components/exam/DesktopSession";
+import { Report } from "@/components/exam/Report";
+import { TimeUp } from "@/components/exam/SessionParts";
 import { SessionView } from "@/components/exam/SessionView";
-import { useExam, useHydrated } from "@/lib/exam/store";
+import { useGrading } from "@/components/exam/useGrading";
+import { sessionRuntime } from "@/lib/exam/session-state";
+import { useExam, useHydrated, type Session } from "@/lib/exam/store";
 
 export const Route = createFileRoute("/session")({
   component: SessionRoute,
@@ -20,5 +25,15 @@ function SessionRoute() {
       </main>
     );
   }
-  return <SessionView session={session} />;
+  return <ActiveSession session={session} />;
+}
+
+function ActiveSession({ session }: { session: Session }) {
+  const grading = useGrading(session);
+  if (grading.phase === "ended") {
+    return <Report session={session} grades={grading.grades} score={grading.score} />;
+  }
+  if (grading.phase === "grade") return <TimeUp grading={grading} />;
+  if (sessionRuntime(session) === "desktop") return <DesktopSession session={session} grading={grading} />;
+  return <SessionView session={session} grading={grading} />;
 }

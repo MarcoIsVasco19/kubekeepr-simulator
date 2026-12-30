@@ -1,0 +1,10 @@
+
+# CKNE base: the cluster tools live on the task host.
+command_not_found_handle() {
+  case "$1" in
+    k|kubectl|yq|jq|curl|wget|man|helm)
+      echo "$1 is not available on base. Connect to the task host first: ssh ckne1" >&2 ;;
+    *) echo "bash: $1: command not found" >&2 ;;
+  esac
+  return 127
+}

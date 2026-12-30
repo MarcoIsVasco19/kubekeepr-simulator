@@ -45,6 +45,7 @@ stop_pid() {
 
 cleanup() {
   local status=$?
+  npm run exam:down || true
   npm run local:down -- "${PROVIDER_ARGS[@]}" || true
   stop_pid "${DEV_PID:-}"
   stop_preview || true
@@ -240,7 +241,9 @@ stop_tree "$DEV_PID"
 DEV_PID=""
 
 echo "== production server refuses grading without CKNE_LOCAL =="
-start_preview artifacts/e2e/preview-off.log NODE_ENV=production
+# A planted state file proves the gate, not a missing file, keeps the password back.
+printf '{"port":6901,"password":"leaktest"}' > artifacts/e2e/planted-desktop.json
+start_preview artifacts/e2e/preview-off.log NODE_ENV=production CKNE_EXAM_STATE="${ROOT}/artifacts/e2e/planted-desktop.json"
 PLAYWRIGHT_SUITE=prod-off BASE_URL="$PREVIEW_URL" node scripts/e2e-playwright.mjs
 stop_preview
 
@@ -252,6 +255,10 @@ stop_preview
 echo "== reset and failure paths =="
 npm run local:seed -- "${PROVIDER_ARGS[@]}"
 node --experimental-strip-types scripts/e2e-grade.ts --score 0 --all-fail --out artifacts/e2e/grade-reset.txt
+if [[ "$PROVIDER" == "kind" ]]; then
+  echo "== exam desktop =="
+  bash scripts/e2e-exam.sh
+fi
 bash scripts/e2e-failures.sh "${PROVIDER_ARGS[@]}"
 
 echo "e2e ci ok"
