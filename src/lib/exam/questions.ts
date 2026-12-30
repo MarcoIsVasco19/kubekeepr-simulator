@@ -619,9 +619,9 @@ Namespace ai serves a model. Pods are labeled app=vllm and listen on 8000. Gatew
 
 Create InferencePool ai/vllm-llama:
 - selector app=vllm
-- targetPortNumber 8000
+- targetPorts: one port, number 8000
 
-This cluster serves InferencePool as inference.networking.k8s.io/v1alpha2. The current upstream docs describe v1, where the port field is different.
+Use inference.networking.k8s.io/v1. The lab runs no endpoint picker, so endpointPickerRef is not needed.
 
 Create HTTPRoute ai/llm attached to Gateway inference-gw:
 - path prefix /v1
@@ -630,13 +630,14 @@ Create HTTPRoute ai/llm attached to Gateway inference-gw:
 Do not send /v1 at the vllm Service directly — the pool is the backend.`,
     solution: `kubectl config use-context cluster1
 kubectl apply -f - <<'EOF'
-apiVersion: inference.networking.k8s.io/v1alpha2
+apiVersion: inference.networking.k8s.io/v1
 kind: InferencePool
 metadata:
   name: vllm-llama
   namespace: ai
 spec:
-  targetPortNumber: 8000
+  targetPorts:
+  - number: 8000
   selector:
     matchLabels:
       app: vllm
@@ -664,6 +665,7 @@ EOF`,
     grade: (shell) => {
       const pool = obj(shell, "cluster1", "InferencePool", "ai", "vllm-llama");
       const sel = asRecord(asRecord(spec(pool).selector).matchLabels);
+      const ports = asArray(spec(pool).targetPorts);
       const route = obj(shell, "cluster1", "HTTPRoute", "ai", "llm");
       let path = false;
       let backend = false;
@@ -674,7 +676,15 @@ EOF`,
         if (node.name === "inference-gw") parent = true;
       });
       return [
-        { label: "pool selects app=vllm on port 8000", ok: sel.app === "vllm" && portEqual(spec(pool).targetPortNumber, 8000) },
+        {
+          label: "v1 pool selects app=vllm on port 8000",
+          // The simulator stores any apiVersion; a real cluster only serves v1.
+          ok:
+            pool?.apiVersion === "inference.networking.k8s.io/v1" &&
+            sel.app === "vllm" &&
+            ports.length === 1 &&
+            portEqual(asRecord(ports[0]).number, 8000),
+        },
         { label: "route /v1 parents inference-gw", ok: Boolean(route) && path && parent },
         { label: "backend is InferencePool vllm-llama", ok: backend },
       ];

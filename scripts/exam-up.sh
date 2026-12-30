@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Start the exam desktop: kind clusters, seeded lab state, and the two containers.
 # Safe to re-run: when both clusters are there and seeded, their state and the
-# secrets are kept. If one is missing, both are seeded again.
+# secrets are kept, and only the CRDs are updated. If one is missing, both are
+# seeded again.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/exam-common.sh"
 if [[ $# -gt 0 ]]; then
@@ -41,6 +42,7 @@ if [[ "$ready" == true && ! -e "$seeding" ]]; then
   echo "Clusters already exist; keeping their state"
   for name in cluster1 cluster2; do
     kubectl --context "$name" wait --for=condition=Ready nodes --all --timeout=120s >/dev/null
+    ckne_apply_crds "$name"
   done
   # Rewrites the evidence files only; does not touch the clusters.
   node --experimental-strip-types "${ROOT}/src/lib/exam/local/materialize.ts" >/dev/null

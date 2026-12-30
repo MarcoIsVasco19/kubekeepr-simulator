@@ -236,7 +236,7 @@ spec:
     plural: inferencepools
     singular: inferencepool
   versions:
-    - name: v1alpha2
+    - name: v1
       served: true
       storage: true
       schema:

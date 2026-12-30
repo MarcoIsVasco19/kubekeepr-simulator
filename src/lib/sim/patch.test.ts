@@ -299,7 +299,7 @@ test("strategic support follows the API group, not the .k8s.io suffix", () => {
   for (const custom of [
     "cilium.io/v2",
     "gateway.networking.k8s.io/v1",
-    "inference.networking.k8s.io/v1alpha2",
+    "inference.networking.k8s.io/v1",
     "multicluster.x-k8s.io/v1alpha1",
   ]) {
     assert.ok(!supportsStrategic(custom), custom);

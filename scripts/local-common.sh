@@ -77,6 +77,42 @@ ckne_label_nodes() {
   fi
 }
 
+CKNE_CRDS=(
+  ippools.crd.projectcalico.org
+  network-attachment-definitions.k8s.cni.cncf.io
+  ciliumnodes.cilium.io
+  ciliumbgpclusterconfigs.cilium.io
+  ciliumloadbalancerippools.cilium.io
+  ciliumegressgatewaypolicies.cilium.io
+  ciliumnetworkpolicies.cilium.io
+  gatewayclasses.gateway.networking.k8s.io
+  gateways.gateway.networking.k8s.io
+  httproutes.gateway.networking.k8s.io
+  inferencepools.inference.networking.k8s.io
+  peerauthentications.security.istio.io
+  authorizationpolicies.security.istio.io
+  serviceexports.multicluster.x-k8s.io
+)
+
+# Install the lab's CRDs on context $1. Safe on a cluster that already has them.
+ckne_apply_crds() {
+  local ctx="$1"
+  local pools="inferencepools.inference.networking.k8s.io"
+  local stored crd
+  # Labs created before task 10 moved to v1 store InferencePool as v1alpha2, and
+  # Kubernetes refuses to drop a stored version. Recreating the CRD deletes the
+  # old pools, which task 10 no longer accepts.
+  stored="$(kubectl --context "$ctx" get crd "$pools" --ignore-not-found -o jsonpath='{.status.storedVersions[*]}')"
+  if [[ " $stored " == *" v1alpha2 "* ]]; then
+    echo "${ctx}: replacing the v1alpha2 InferencePool CRD with v1; task 10 has to be solved again"
+    kubectl --context "$ctx" delete crd "$pools" --wait=true >/dev/null
+  fi
+  kubectl --context "$ctx" apply --server-side --force-conflicts -f "$(ckne_root)/local/crds/ckne.yaml" >/dev/null
+  for crd in "${CKNE_CRDS[@]}"; do
+    kubectl --context "$ctx" wait --for=condition=Established "crd/${crd}" --timeout=90s >/dev/null
+  done
+}
+
 # Present while the lab is being created or seeded. exam-up.sh reseeds when it
 # finds one, so an interrupted run is never taken for a finished lab. It lives
 # outside local/exam because exam:down deletes that folder.

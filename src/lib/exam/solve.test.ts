@@ -39,3 +39,20 @@ test("a fresh cluster does not already pass the tasks", () => {
     );
   }
 });
+
+test("task 10 accepts only an InferencePool in the v1 shape", () => {
+  const question = questions.find((q) => q.id === "llm")!;
+  const poolOk = (from: string, to: string) => {
+    assert.ok(question.solution.includes(from), from);
+    return question.grade(execScript(createShell(), question.solution.replace(from, to)))[0].ok;
+  };
+  const version = "inference.networking.k8s.io/v1\n";
+  const old = "inference.networking.k8s.io/v1alpha2\n";
+  const ports = "  targetPorts:\n  - number: 8000\n";
+
+  assert.ok(poolOk(ports, `${ports}  endpointPickerRef:\n    name: vllm-epp\n    port:\n      number: 9002\n`));
+  assert.ok(!poolOk(version, old), "v1alpha2 with the v1 fields");
+  assert.ok(!poolOk(ports, "  targetPortNumber: 8000\n"), "v1 with the v1alpha2 port field");
+  assert.ok(!poolOk(ports, "  targetPorts:\n  - number: 80\n"), "wrong port");
+  assert.ok(!poolOk(ports, `${ports}  - number: 80\n`), "an extra port");
+});
