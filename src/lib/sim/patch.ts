@@ -1,6 +1,7 @@
 /**
- * The three `kubectl patch --type` strategies, plus the API server checks a patch commonly trips.
- * Everything here is pure: inputs are never mutated, and a rejected patch throws PatchError.
+ * The three `kubectl patch --type` strategies and the `kubectl apply` merge, plus the API server
+ * checks a change commonly trips.
+ * Everything here is pure: inputs are never mutated, and a rejected change throws PatchError.
  */
 import { type KubeObject, asArray, asRecord } from "./model.ts";
 
@@ -57,8 +58,23 @@ const MERGE_KEYS: Record<string, string> = {
   volumeMounts: "mountPath",
 };
 
+/** Where each built-in workload keeps its pod spec. */
+const POD_SPEC_PATH: Record<string, string> = {
+  Pod: "spec",
+  Deployment: "spec.template.spec",
+  DaemonSet: "spec.template.spec",
+  StatefulSet: "spec.template.spec",
+  ReplicaSet: "spec.template.spec",
+  Job: "spec.template.spec",
+  CronJob: "spec.jobTemplate.spec.template.spec",
+};
+
 function mergeKeyFor(field: string, kind: string): string | undefined {
-  if (field === "ports") return kind === "Service" ? "port" : "containerPort";
+  if (field === "ports") {
+    if (kind === "Service") return "port";
+    // Elsewhere, such as in an EndpointSlice, a ports list is atomic.
+    return Object.hasOwn(POD_SPEC_PATH, kind) ? "containerPort" : undefined;
+  }
   return Object.hasOwn(MERGE_KEYS, field) ? MERGE_KEYS[field] : undefined;
 }
 
@@ -159,6 +175,77 @@ export function supportsStrategic(apiVersion: string): boolean {
   return !group.includes(".") || DOTTED_BUILT_IN_GROUPS.has(group);
 }
 
+export const LAST_APPLIED = "kubectl.kubernetes.io/last-applied-configuration";
+
+function sortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, sortKeys(value[key])]),
+  );
+}
+
+/** Record the manifest on the object, which is how the next apply knows what was dropped. */
+function withLastApplied(manifest: KubeObject): KubeObject {
+  const annotations = { ...manifest.metadata.annotations };
+  delete annotations[LAST_APPLIED];
+  const plain = { ...manifest, metadata: { ...manifest.metadata, annotations } };
+  const recorded = `${JSON.stringify(sortKeys(plain))}\n`;
+  return {
+    ...plain,
+    metadata: { ...plain.metadata, annotations: { ...annotations, [LAST_APPLIED]: recorded } },
+  };
+}
+
+function lastApplied(live: KubeObject): unknown {
+  try {
+    return JSON.parse(live.metadata.annotations?.[LAST_APPLIED] ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/** Remove what the previous manifest set and the next one no longer mentions. */
+function prune(
+  live: unknown,
+  previous: unknown,
+  next: unknown,
+  keyFor: (field: string) => string | undefined,
+  field = "",
+): unknown {
+  if (isRecord(live) && isRecord(previous) && isRecord(next)) {
+    const result: Rec = { ...live };
+    for (const key of Object.keys(previous)) {
+      if (!Object.hasOwn(next, key)) delete result[key];
+      else if (Object.hasOwn(result, key))
+        result[key] = prune(result[key], previous[key], next[key], keyFor, key);
+    }
+    return result;
+  }
+  const mergeKey = keyFor(field);
+  if (!mergeKey || !Array.isArray(live) || !Array.isArray(previous) || !Array.isArray(next))
+    return live;
+  return live.flatMap((item) => {
+    const same = (other: unknown) => asRecord(other)[mergeKey] === asRecord(item)[mergeKey];
+    const before = previous.find(same);
+    if (before === undefined) return [item];
+    const after = next.find(same);
+    return after === undefined ? [] : [prune(item, before, after, keyFor)];
+  });
+}
+
+/** `kubectl apply`: a three-way merge of the previous manifest, the new one and the live object. */
+export function applyPatch(live: KubeObject | undefined, manifest: KubeObject): KubeObject {
+  const next = withLastApplied(manifest);
+  if (!live) return mergeValue({}, next) as KubeObject;
+  const strategic = supportsStrategic(manifest.apiVersion);
+  const keyFor = (field: string) => (strategic ? mergeKeyFor(field, manifest.kind) : undefined);
+  const base = prune(live, lastApplied(live), next, keyFor) as KubeObject;
+  return strategic ? strategicPatch(base, next) : mergePatch(base, next);
+}
+
 function pointer(path: unknown): string[] {
   if (typeof path !== "string" || !path.startsWith("/")) throw new PatchError(REJECTED);
   return path
@@ -199,7 +286,7 @@ function editPath(doc: unknown, path: string[], op: "add" | "remove" | "replace"
   else parent[token] = value;
 }
 
-function sameJson(a: unknown, b: unknown): boolean {
+export function sameJson(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((item, i) => sameJson(item, b[i]));
   }
@@ -252,8 +339,6 @@ export function jsonPatch(base: KubeObject, ops: unknown): KubeObject {
   return doc;
 }
 
-const TEMPLATED = new Set(["Deployment", "DaemonSet", "StatefulSet", "ReplicaSet"]);
-
 function containerCauses(podSpec: Rec, path: string): string[] {
   const containers = asArray(podSpec.containers);
   const causes = containers.length === 0 ? [`${path}.containers: Required value`] : [];
@@ -290,13 +375,22 @@ function serviceCauses(spec: Rec): string[] {
 function invalidCauses(obj: KubeObject): string[] {
   const spec = asRecord(obj.spec);
   if (obj.kind === "Service") return serviceCauses(spec);
-  if (obj.kind === "Pod") return containerCauses(spec, "spec");
-  if (TEMPLATED.has(obj.kind))
-    return containerCauses(asRecord(asRecord(spec.template).spec), "spec.template.spec");
-  return [];
+  if (!Object.hasOwn(POD_SPEC_PATH, obj.kind)) return [];
+  const path = POD_SPEC_PATH[obj.kind];
+  const podSpec = path.split(".").reduce<Rec>((node, key) => asRecord(node[key]), obj);
+  return containerCauses(podSpec, path);
 }
 
-/** Reject what the API server would: a changed identity, or an object the patch left invalid. */
+/** Reject an object the API server would call invalid. */
+export function validateObject(obj: KubeObject): void {
+  const causes = invalidCauses(obj);
+  if (causes.length === 0) return;
+  const detail =
+    causes.length === 1 ? causes[0] : `\n${causes.map((cause) => `* ${cause}`).join("\n")}`;
+  throw new PatchError(`The ${obj.kind} "${obj.metadata.name}" is invalid: ${detail}`);
+}
+
+/** Reject what the API server would: a changed identity, or an object the change left invalid. */
 export function validatePatched(prev: KubeObject, next: KubeObject): void {
   if (next.kind !== prev.kind || next.apiVersion !== prev.apiVersion) {
     throw new PatchError("The request is invalid: patch: apiVersion and kind cannot be changed");
@@ -312,9 +406,5 @@ export function validatePatched(prev: KubeObject, next: KubeObject): void {
       `Error from server (BadRequest): the namespace of the object (${String(namespace)}) does not match the namespace on the URL (${prev.metadata.namespace ?? ""})`,
     );
   }
-  const causes = invalidCauses(next);
-  if (causes.length === 0) return;
-  const detail =
-    causes.length === 1 ? causes[0] : `\n${causes.map((cause) => `* ${cause}`).join("\n")}`;
-  throw new PatchError(`The ${prev.kind} "${prev.metadata.name}" is invalid: ${detail}`);
+  validateObject(next);
 }
