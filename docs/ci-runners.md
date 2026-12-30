@@ -148,6 +148,7 @@ gh variable set CI_RUNNER --body '"ubuntu-latest"' -R MarcoIsVasco19/sealegs_sim
   1800 MB so both clusters can share that machine.
 - The workflow installs Node 22, kubectl `v1.32.13`, kind `v0.27.0`, and
   minikube `v1.39.0`. It does not assume those tools are preinstalled.
+- `jq`, for the job that suggests the E2E. Recent macOS versions include it.
 - Playwright Chromium. If the runner user has passwordless `sudo`, CI
   installs the OS libraries with `--with-deps`. Otherwise install those
   libraries on the machine first.

@@ -66,7 +66,7 @@ You can also run the parts separately:
 
 Don't merge a pull request while its Quality gate is red. GitHub does not block the merge for you.
 
-Add the `e2e` label when a change touches `exam/`, `local/`, the cluster or exam scripts, or the grader. The kind job then runs on that pull request, and again on every push to it. To start either E2E job by hand, use **Actions → E2E → Run workflow**. The nightly run skips the kind job when `main` has not changed since its last green nightly run.
+CI adds the `e2e-suggested` label when a pull request changes files that only the E2E covers fully, such as `exam/`, `local/`, the cluster or exam scripts, the grader or the simulator. It is a reminder and starts nothing. Before merging such a pull request, add the `e2e` label yourself. The kind job then runs, and again on every later push, so add the label once you have finished pushing. The file list is in the `suggest-e2e` job in `ci.yml`. To start either E2E job by hand, use **Actions → E2E → Run workflow**. The nightly run skips the kind job when `main` has not changed since its last green nightly run.
 
 The kind job covers:
 

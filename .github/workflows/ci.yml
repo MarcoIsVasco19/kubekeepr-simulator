@@ -113,3 +113,66 @@ jobs:
           name: quality-gate
           path: artifacts/e2e/
           if-no-files-found: ignore
+
+  # Reminder only: marks pull requests that touch what the E2E covers. A label
+  # added with this token starts no workflow, so a person still adds 'e2e'.
+  # No checkout: this job can write labels and must not run pull-request code.
+  suggest-e2e:
+    name: Suggest E2E
+    needs: [detect_runner, quality-gate]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (needs.detect_runner.result == 'success' || needs.detect_runner.result == 'skipped') }}
+    runs-on: ${{ fromJSON(needs.detect_runner.outputs.runner || ((vars.CI_RUNNER != 'auto' && vars.CI_RUNNER) || '"ubuntu-latest"')) }}
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Add or remove the e2e-suggested label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          patterns=(
+            '^exam/'
+            '^local/'
+            '^scripts/(exam|local|e2e)-'
+            '^scripts/apply-solutions\.ts$'
+            '^scripts/ci-(clean-clusters|install-tools|require-docker)\.sh$'
+            '^src/lib/exam/local/'
+            '^src/lib/exam/(desktop|grade-local|questions|score)\.ts$'
+            '^src/lib/sim/'
+            '^src/components/exam/(DesktopSession\.tsx|useDesktop\.ts|useGrading\.ts)$'
+            '^\.github/workflows/e2e\.yml$'
+            '^\.github/actions/'
+          )
+          regex="$(IFS='|'; echo "${patterns[*]}")"
+          repo="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          api() {
+            curl -sS --fail-with-body -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" "$@"
+          }
+
+          files=""
+          for page in $(seq 1 30); do
+            batch="$(api "${repo}/pulls/${PR}/files?per_page=100&page=${page}" \
+              | jq -r '.[] | .filename, (.previous_filename // empty)')"
+            if [[ -z "$batch" ]]; then break; fi
+            files+="${batch}"$'\n'
+          done
+
+          matches="$(grep -E "$regex" <<< "$files" || true)"
+          if [[ -n "$matches" ]]; then
+            api -o /dev/null -X POST -d '{"labels":["e2e-suggested"]}' "${repo}/issues/${PR}/labels"
+            {
+              echo "### E2E suggested"
+              echo
+              echo "Add the \`e2e\` label when this pull request is ready to merge. It touches:"
+              echo
+              while IFS= read -r file; do echo "- ${file}"; done <<< "$matches"
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif api "${repo}/issues/${PR}/labels?per_page=100" | jq -e 'any(.[]; .name == "e2e-suggested")' > /dev/null; then
+            api -o /dev/null -X DELETE "${repo}/issues/${PR}/labels/e2e-suggested"
+          fi
+          echo "matching files:"
+          echo "${matches:-none}"
