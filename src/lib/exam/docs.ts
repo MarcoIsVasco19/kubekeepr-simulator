@@ -265,13 +265,14 @@ Local cluster mode: --cert=local/workspace/opt/course/18/tls.crt --key=local/wor
     body: `The Gateway API inference extension picks model endpoints. The HTTPRoute backend is the pool, not a Service.
 
 \`\`\`yaml
-apiVersion: inference.networking.k8s.io/v1alpha2
+apiVersion: inference.networking.k8s.io/v1
 kind: InferencePool
 metadata:
   name: vllm-llama
   namespace: ai
 spec:
-  targetPortNumber: 8000
+  targetPorts:
+  - number: 8000
   selector:
     matchLabels:
       app: vllm

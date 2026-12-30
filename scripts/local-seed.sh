@@ -10,23 +10,6 @@ ckne_need node
 
 node --experimental-strip-types "${ROOT}/src/lib/exam/local/materialize.ts"
 
-CRDS=(
-  ippools.crd.projectcalico.org
-  network-attachment-definitions.k8s.cni.cncf.io
-  ciliumnodes.cilium.io
-  ciliumbgpclusterconfigs.cilium.io
-  ciliumloadbalancerippools.cilium.io
-  ciliumegressgatewaypolicies.cilium.io
-  ciliumnetworkpolicies.cilium.io
-  gatewayclasses.gateway.networking.k8s.io
-  gateways.gateway.networking.k8s.io
-  httproutes.gateway.networking.k8s.io
-  inferencepools.inference.networking.k8s.io
-  peerauthentications.security.istio.io
-  authorizationpolicies.security.istio.io
-  serviceexports.multicluster.x-k8s.io
-)
-
 reset_cluster_scoped() {
   local ctx="$1"
   local resource
@@ -42,11 +25,7 @@ reset_cluster_scoped() {
 
 seed_cluster() {
   local ctx="$1"
-  local crd
-  kubectl --context "$ctx" apply --server-side --force-conflicts -f "${ROOT}/local/crds/ckne.yaml" >/dev/null
-  for crd in "${CRDS[@]}"; do
-    kubectl --context "$ctx" wait --for=condition=Established "crd/${crd}" --timeout=90s >/dev/null
-  done
+  ckne_apply_crds "$ctx"
 
   local namespaces
   namespaces="$(node --experimental-strip-types "${ROOT}/src/lib/exam/local/emit-seed.ts" "$ctx" --namespaces)"
