@@ -55,8 +55,7 @@ trap cleanup EXIT
 
 wait_http() {
   local url="$1"
-  local i
-  for i in $(seq 1 60); do
+  for _ in $(seq 1 60); do
     if curl -sf -o /dev/null --max-time 2 "$url"; then
       return 0
     fi
@@ -136,8 +135,7 @@ require_port_free_or_ours() {
 
 wait_port_free() {
   local port="$1"
-  local i
-  for i in $(seq 1 25); do
+  for _ in $(seq 1 25); do
     if [[ -z "$(listen_pids "$port")" ]] && ! curl -sf -o /dev/null --max-time 1 "http://127.0.0.1:${port}/"; then
       return 0
     fi

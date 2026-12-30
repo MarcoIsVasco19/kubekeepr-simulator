@@ -1,7 +1,7 @@
 # CI runners
 
-Fast checks, kind E2E, and the manual minikube job all use the same runner
-switch. The `CI_RUNNER` repository variable chooses the machine. Job
+The Quality gate (`ci.yml`), kind E2E and minikube E2E (`e2e.yml`) all use the
+same runner switch. The `CI_RUNNER` repository variable chooses the machine. Job
 `runs-on` values are not hardcoded to a personal runner's labels.
 
 Automatic detection looks for an online self-hosted runner. A busy runner
@@ -33,8 +33,8 @@ label set from another machine.
 
 ## How detection works
 
-When `CI_RUNNER` is `auto`, a first job named `detect_runner` runs on
-`ubuntu-latest`. It does not check out the repository and does not run setup
+When `CI_RUNNER` is `auto`, both workflows first call `select-runner.yml` through
+a job named `detect_runner`, which runs on `ubuntu-latest`. It does not check out the repository and does not run setup
 actions. It calls
 `GET /repos/MarcoIsVasco19/sealegs_sim/actions/runners` and looks for a
 runner that is `online` and has the `self-hosted` label.
@@ -81,7 +81,7 @@ Fork pull requests skip that job, so they never receive
 `RUNNER_STATUS_TOKEN`. The detect job does not check out pull request code.
 
 Jobs that would run on a self-hosted runner also skip fork pull requests.
-A fork may still run Fast checks and kind E2E on `ubuntu-latest` when
+A fork may still run the Quality gate and a labelled kind E2E on `ubuntu-latest` when
 `CI_RUNNER` is unset or `"ubuntu-latest"`. Those hosted jobs do not receive
 the runner-status token.
 
@@ -164,5 +164,19 @@ Cluster names stay `cluster1` and `cluster2`, and the exam desktop's compose
 project stays `ckne-exam`. On a runner that is also your workstation, a CI run
 therefore removes a lab you have open there. Every cluster job deletes
 leftover clusters and the desktop before it starts and again in an `always()` step. The
-workflow concurrency group `sealegs-sim-ci` lets only one CI run use the
-runner at a time, so two runs cannot fight over those clusters.
+concurrency group `sealegs-sim-e2e` lets only one cluster job run at a time, so
+two runs cannot fight over those clusters. GitHub keeps one waiting job in that
+group: a newer one replaces it.
+
+The nightly run starts at 02:17 UTC. If the runner is asleep or offline, the job
+waits and starts when it is back, which can be while you are working. The Quality
+gate never touches clusters, but it waits while an E2E job occupies the only
+runner.
+
+## Require the Quality gate before merging
+
+GitHub offers branch rules for private repositories only on a paid plan. After an
+upgrade, or once the repository is public, add a ruleset for `main` that requires
+the status check **Quality gate**. Do not require the E2E jobs: they are skipped
+on most pull requests. Before making the repository public, review the fork
+settings for the self-hosted runner.

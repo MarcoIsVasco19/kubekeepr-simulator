@@ -1,0 +1,184 @@
+name: E2E
+
+# Full cluster tests: nightly on main, on pull requests labelled 'e2e', and by hand.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  pull_request:
+    types: [labeled, synchronize]
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Cluster provider
+        type: choice
+        options: [kind, minikube]
+        default: kind
+
+permissions:
+  contents: read
+
+# Cluster names are fixed, so only one cluster job may run at a time. The group
+# sits on the jobs, not the workflow: a pull request event that skips them must
+# not displace a waiting run.
+
+jobs:
+  detect_runner:
+    name: Select runner
+    if: ${{ vars.CI_RUNNER == 'auto' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'e2e') && (github.event.action != 'labeled' || github.event.label.name == 'e2e'))) }}
+    uses: ./.github/workflows/select-runner.yml
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
+  nightly_check:
+    name: Look for a green nightly run
+    needs: detect_runner
+    if: ${{ github.event_name == 'schedule' && !cancelled() && (needs.detect_runner.result == 'success' || needs.detect_runner.result == 'skipped') }}
+    runs-on: ${{ fromJSON(needs.detect_runner.outputs.runner || ((vars.CI_RUNNER != 'auto' && vars.CI_RUNNER) || '"ubuntu-latest"')) }}
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      already_green: ${{ steps.check.outputs.already_green }}
+    steps:
+      # Only scheduled runs count: they always include the kind job. If the
+      # lookup fails, the E2E runs.
+      - name: Check whether this commit already passed
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          url="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/e2e.yml/runs?event=schedule&status=success&head_sha=${GITHUB_SHA}&per_page=1"
+          count="$(curl -fsS -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$url" \
+            | tr -d ' \n' | sed -n 's/.*"total_count":\([0-9]*\).*/\1/p')"
+          echo "green scheduled runs for ${GITHUB_SHA}: ${count:-unknown}"
+          if [[ "${count:-0}" -gt 0 ]]; then
+            echo "already_green=true" >> "$GITHUB_OUTPUT"
+            echo "main has not changed since the last green nightly run; kind E2E skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  kind-e2e:
+    name: kind E2E
+    needs: [detect_runner, nightly_check]
+    if: >-
+      ${{ !cancelled() && (needs.detect_runner.result == 'success' || needs.detect_runner.result == 'skipped')
+      && needs.nightly_check.outputs.already_green != 'true'
+      && (github.event_name != 'workflow_dispatch' || inputs.provider == 'kind')
+      && (github.event_name != 'pull_request' || ((github.event.pull_request.head.repo.full_name == github.repository || vars.CI_RUNNER == '' || vars.CI_RUNNER == '"ubuntu-latest"') && contains(github.event.pull_request.labels.*.name, 'e2e') && (github.event.action != 'labeled' || github.event.label.name == 'e2e'))) }}
+    runs-on: ${{ fromJSON(needs.detect_runner.outputs.runner || ((vars.CI_RUNNER != 'auto' && vars.CI_RUNNER) || '"ubuntu-latest"')) }}
+    timeout-minutes: 25
+    concurrency:
+      group: sealegs-sim-e2e
+      cancel-in-progress: false
+    steps:
+      # Same SHA-256 checkout as ci.yml. See the comment there.
+      - name: Check out SHA-256 repository
+        env:
+          CHECKOUT_REF: ${{ github.sha }}
+          CHECKOUT_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="${GITHUB_WORKSPACE}"
+          mkdir -p "$workspace"
+          find "$workspace" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cd "$workspace"
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          git checkout --force FETCH_HEAD
+          git rev-parse HEAD
+      - uses: ./.github/actions/setup
+        with:
+          playwright: "true"
+      - name: Require Docker
+        run: bash scripts/ci-require-docker.sh
+      - name: Install kind and kubectl
+        run: bash scripts/ci-install-tools.sh kind
+      - name: Remove leftover clusters
+        run: bash scripts/ci-clean-clusters.sh
+      - name: Run kind E2E
+        run: |
+          node -v
+          npm run e2e:ci
+      - name: Tear down clusters
+        if: always()
+        run: |
+          if [[ -f scripts/ci-clean-clusters.sh ]]; then
+            bash scripts/ci-clean-clusters.sh
+          else
+            echo "workspace was not checked out; cluster cleanup skipped"
+          fi
+      - name: Upload E2E artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kind-e2e
+          path: artifacts/e2e/
+          if-no-files-found: ignore
+
+  minikube-e2e:
+    name: minikube E2E
+    needs: detect_runner
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.provider == 'minikube' && !cancelled() && (needs.detect_runner.result == 'success' || needs.detect_runner.result == 'skipped') }}
+    runs-on: ${{ fromJSON(needs.detect_runner.outputs.runner || ((vars.CI_RUNNER != 'auto' && vars.CI_RUNNER) || '"ubuntu-latest"')) }}
+    timeout-minutes: 35
+    concurrency:
+      group: sealegs-sim-e2e
+      cancel-in-progress: false
+    env:
+      CKNE_PROVIDER: minikube
+      CKNE_MINIKUBE_DRIVER: docker
+      # Two 3-node profiles share a 4-CPU / 16 GB runner. Cap each profile so
+      # both clusters fit; the lab still labels node1–node3 on each context.
+      CKNE_MINIKUBE_CPUS: "2"
+      CKNE_MINIKUBE_MEMORY: "1800"
+    steps:
+      # Same SHA-256 checkout as ci.yml. See the comment there.
+      - name: Check out SHA-256 repository
+        env:
+          CHECKOUT_REF: ${{ github.sha }}
+          CHECKOUT_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="${GITHUB_WORKSPACE}"
+          mkdir -p "$workspace"
+          find "$workspace" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          cd "$workspace"
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            fetch --no-tags --depth=1 origin "$CHECKOUT_REF"
+          git checkout --force FETCH_HEAD
+          git rev-parse HEAD
+      - uses: ./.github/actions/setup
+      - name: Require Docker
+        run: bash scripts/ci-require-docker.sh
+      - name: Install minikube and kubectl
+        run: bash scripts/ci-install-tools.sh minikube
+      - name: Remove leftover clusters
+        run: bash scripts/ci-clean-clusters.sh
+      - name: Run minikube grade flow
+        run: |
+          npm run local:up -- --provider minikube
+          bash scripts/e2e-local.sh --provider minikube
+      - name: Tear down clusters
+        if: always()
+        run: |
+          if [[ -f scripts/ci-clean-clusters.sh ]]; then
+            bash scripts/ci-clean-clusters.sh
+          else
+            echo "workspace was not checked out; cluster cleanup skipped"
+          fi
+      - name: Upload E2E artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minikube-e2e
+          path: artifacts/e2e/
+          if-no-files-found: ignore

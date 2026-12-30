@@ -5,6 +5,7 @@
  *   BASE_URL=http://127.0.0.1:<port> node scripts/e2e-playwright.mjs
  *
  * PLAYWRIGHT_SUITE=app        simulator + local UI against a solved cluster (default)
+ * PLAYWRIGHT_SUITE=sim        browser simulator only; needs no cluster
  * PLAYWRIGHT_SUITE=prod-off   production server without CKNE_LOCAL
  * PLAYWRIGHT_SUITE=prod-on    production server with CKNE_LOCAL=1
  * PLAYWRIGHT_SUITE=desktop    exam desktop against a solved cluster (needs npm run exam:up)
@@ -79,13 +80,17 @@ function assertNoSecrets(bodies) {
   }
 }
 
-async function runAppSuite(page) {
+async function runSim(page) {
   await startSession(page, "sim", "practice");
   await page.getByLabel("Command").fill("kubectl get nodes");
   await page.getByLabel("Command").press("Enter");
   await page.getByText("node1").first().waitFor();
   await page.getByRole("button", { name: "Apply the solution" }).click();
   await page.getByText("Pass ·").first().waitFor();
+}
+
+async function runAppSuite(page) {
+  await runSim(page);
 
   await page.getByRole("link", { name: "CKNE Lab" }).click();
   await page.getByRole("button", { name: "Local clusters" }).click();
@@ -216,7 +221,8 @@ async function runDesktop(page) {
 }
 
 await withPage(async (page, posts) => {
-  if (SUITE === "prod-off") await runProdOff(page, posts);
+  if (SUITE === "sim") await runSim(page);
+  else if (SUITE === "prod-off") await runProdOff(page, posts);
   else if (SUITE === "prod-on") await runProdOn(page, posts);
   else if (SUITE === "desktop") await runDesktop(page);
   else await runAppSuite(page);
