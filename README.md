@@ -34,7 +34,7 @@ cd kubekeepr-simulator
 ./scripts/install.sh    # add --simulator for the browser simulator only
 ```
 
-## Ways to practise
+## Ways to practice
 
 All three modes use the same tasks and the same grader.
 
