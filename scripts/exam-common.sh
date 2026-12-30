@@ -104,8 +104,19 @@ exam_write_kubeconfig() {
   rm -rf "$tmp"
 }
 
+# Docker Desktop can keep a stale view of a folder that was deleted and recreated,
+# as every CI checkout does, and then says the bind source path does not exist.
+# Looking the path up from the project root refreshes it. Best effort: if this
+# fails, compose reports the real error.
+exam_refresh_mounts() {
+  docker run --rm --network none --entrypoint ls \
+    --mount "type=bind,source=${ROOT},target=/lab,readonly" \
+    ckne-exam-host /lab/local/workspace/opt/course /lab/local/exam/ssh >/dev/null 2>&1 || true
+}
+
 # Start the containers, wait until they are healthy, then publish desktop.json.
 exam_start() {
+  exam_refresh_mounts
   if ! exam_compose up -d --wait --wait-timeout 180; then
     exam_compose ps -a >&2 || true
     exam_compose logs --tail 20 >&2 || true
