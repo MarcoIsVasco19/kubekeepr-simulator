@@ -162,6 +162,7 @@ jobs:
       - run: npm test
       - name: Shell syntax
         run: |
+          bash -n scripts/install.sh
           bash -n scripts/local-common.sh
           bash -n scripts/local-up.sh
           bash -n scripts/local-down.sh

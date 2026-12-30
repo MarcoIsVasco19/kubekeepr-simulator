@@ -1,0 +1,70 @@
+# Contributing
+
+Every change goes through a pull request, and the maintainer merges it. Before proposing something larger, read the [design principles](docs/design-principles.md) and [project goals](docs/project-goals.md).
+
+## Set up
+
+CI uses Node 22, so use that version for development.
+
+```bash
+npm ci
+npm run dev
+```
+
+This starts the app with the browser simulator. To work on the other modes, see [Exam desktop](docs/exam-desktop.md) and [Local clusters](docs/local-clusters.md).
+
+## Check your change
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+`npm test` includes the solution grader and the local-cluster loader. With the dev server running, `npm run check:auth` runs the auth check that CI also uses.
+
+## Run the end-to-end tests
+
+> [!WARNING]
+> `e2e:ci` deletes any existing `cluster1`, `cluster2` and exam desktop, both before and after the run.
+
+You need Node 22, Docker, `kubectl` and kind. On macOS, install a newer bash first (`brew install bash`); the script does not support the built-in version 3.2.
+
+```bash
+npm ci
+npx playwright install chromium
+npm run e2e:ci
+```
+
+To run it with minikube, use `CKNE_PROVIDER=minikube npm run e2e:ci`.
+
+You can also run the parts separately:
+
+| Command | What it does |
+| --- | --- |
+| `npm run local:up` | Create and seed the clusters |
+| `npm run e2e:local` | Grade 0, solve, grade 100, compare with the simulator, reset |
+| `npm run e2e:solve` | Apply the official solutions |
+| `npm run e2e:exam` | Test only the exam desktop |
+| `npm run grade` | Grade the clusters |
+| `npm run local:down` | Delete the clusters |
+
+## What CI runs
+
+| Job | When | What it checks |
+| --- | --- | --- |
+| **Fast checks** | Every pull request and push to `main` | Typecheck, lint, unit tests, shell syntax, production build, auth check |
+| **kind E2E** | Every pull request and push to `main` | The full `npm run e2e:ci` flow |
+| **minikube E2E** | Manually, from **Actions → CI → Run workflow** | Grading from 0 to 100 and back on minikube |
+
+The kind job covers:
+
+- **Grading:** a fresh lab scores 0/100, the official solutions score 100/100, and a reset returns to 0. The simulator and the real clusters must agree on every task.
+- **Exam desktop:** every task is solved from the desktop over SSH.
+- **Interface:** Playwright drives the app and the desktop.
+- **Safety and errors:** production grading stays off without `CKNE_LOCAL=1`, a missing context gives a clear error, and a missing CRD still produces a report.
+
+The minikube job sets `CKNE_MINIKUBE_CPUS=2` and `CKNE_MINIKUBE_MEMORY=1800` so both clusters fit on one runner.
+
+When an E2E job fails, it uploads `artifacts/e2e/` with the grade output and any Playwright trace. To choose where CI runs, see [CI runners](docs/ci-runners.md).

@@ -32,7 +32,8 @@ start_minikube() {
   local extra=()
   [[ -n "${CKNE_MINIKUBE_CPUS:-}" ]] && extra+=(--cpus="${CKNE_MINIKUBE_CPUS}")
   [[ -n "${CKNE_MINIKUBE_MEMORY:-}" ]] && extra+=(--memory="${CKNE_MINIKUBE_MEMORY}")
-  minikube start --profile="$name" --nodes=3 --driver="${CKNE_MINIKUBE_DRIVER:-docker}" "${extra[@]}"
+  # macOS bash 3.2 treats an empty array as unset under set -u.
+  minikube start --profile="$name" --nodes=3 --driver="${CKNE_MINIKUBE_DRIVER:-docker}" ${extra[@]+"${extra[@]}"}
 }
 
 for name in cluster1 cluster2; do
