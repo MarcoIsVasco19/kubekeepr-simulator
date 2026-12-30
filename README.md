@@ -67,7 +67,7 @@ Run these in the `sealegs_sim` folder.
 
 - [Contributing guide](CONTRIBUTING.md): development setup, tests and CI
 - [Design principles](docs/design-principles.md) and [project goals](docs/project-goals.md)
-- [CI runners](docs/ci-runners.md): GitHub-hosted and self-hosted runners
+- [CI runners](docs/ci-runners.md): where CI runs, and fork pull requests
 
 ## Disclaimer
 

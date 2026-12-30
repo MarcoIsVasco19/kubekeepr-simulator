@@ -77,4 +77,4 @@ The kind job covers:
 
 The minikube job sets `CKNE_MINIKUBE_CPUS=2` and `CKNE_MINIKUBE_MEMORY=1800` so both clusters fit on one runner.
 
-When a job fails, it uploads `artifacts/e2e/` with the logs, any grade output and any Playwright trace. To choose where CI runs, see [CI runners](docs/ci-runners.md).
+When a job fails, it uploads `artifacts/e2e/` with the logs, any grade output and any Playwright trace. For where CI runs and how fork pull requests are handled, see [CI runners](docs/ci-runners.md).

@@ -17,23 +17,15 @@ on:
 permissions:
   contents: read
 
-# Cluster names are fixed, so only one cluster job may run at a time. The group
+# One cluster job at a time, to limit concurrent use of hosted runners. The group
 # sits on the jobs, not the workflow: a pull request event that skips them must
 # not displace a waiting run.
 
 jobs:
-  detect_runner:
-    name: Select runner
-    if: ${{ vars.CI_RUNNER == 'auto' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'e2e') && (github.event.action != 'labeled' || github.event.label.name == 'e2e'))) }}
-    uses: ./.github/workflows/select-runner.yml
-    secrets:
-      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
-
   nightly_check:
     name: Look for a green nightly run
-    needs: detect_runner
-    if: ${{ github.event_name == 'schedule' && !cancelled() && (needs.detect_runner.result == 'success' || needs.detect_runner.result == 'skipped') }}
-    runs-on: ${{ fromJSON(needs.detect_runner.outputs.runner || ((vars.CI_RUNNER != 'auto' && vars.CI_RUNNER) || '"ubuntu-latest"')) }}
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
@@ -60,13 +52,13 @@ jobs:
 
   kind-e2e:
     name: kind E2E
-    needs: [detect_runner, nightly_check]
+    needs: nightly_check
     if: >-
-      ${{ !cancelled() && (needs.detect_runner.result == 'success' || needs.detect_runner.result == 'skipped')
+      ${{ !cancelled()
       && needs.nightly_check.outputs.already_green != 'true'
       && (github.event_name != 'workflow_dispatch' || inputs.provider == 'kind')
-      && (github.event_name != 'pull_request' || ((github.event.pull_request.head.repo.full_name == github.repository || vars.CI_RUNNER == '' || vars.CI_RUNNER == '"ubuntu-latest"') && contains(github.event.pull_request.labels.*.name, 'e2e') && (github.event.action != 'labeled' || github.event.label.name == 'e2e'))) }}
-    runs-on: ${{ fromJSON(needs.detect_runner.outputs.runner || ((vars.CI_RUNNER != 'auto' && vars.CI_RUNNER) || '"ubuntu-latest"')) }}
+      && (github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'e2e') && (github.event.action != 'labeled' || github.event.label.name == 'e2e'))) }}
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:
       group: sealegs-sim-e2e
@@ -122,9 +114,8 @@ jobs:
 
   minikube-e2e:
     name: minikube E2E
-    needs: detect_runner
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.provider == 'minikube' && !cancelled() && (needs.detect_runner.result == 'success' || needs.detect_runner.result == 'skipped') }}
-    runs-on: ${{ fromJSON(needs.detect_runner.outputs.runner || ((vars.CI_RUNNER != 'auto' && vars.CI_RUNNER) || '"ubuntu-latest"')) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.provider == 'minikube' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     concurrency:
       group: sealegs-sim-e2e
