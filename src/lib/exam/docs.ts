@@ -29,7 +29,16 @@ kubectl apply -f - <<'EOF'
 ...
 EOF
 
-kubectl edit svc catalog -n shop opens the object. Save writes it back.
+apply merges your manifest into the live object. Fields you leave out keep their value, unless your last apply set them: then they are removed.
+Built-in kinds merge containers by name and Service ports by port. Custom resources replace whole lists.
+
+kubectl edit svc catalog -n shop opens the object. Save writes it back. If the object is invalid, nothing changes and the editor reopens with the error.
+
+Try a change without storing it
+kubectl apply -f /tmp/x.yaml --dry-run=server
+--dry-run=server also validates the object. --dry-run=client does not.
+kubectl create ns demo --dry-run=client -o yaml > /tmp/ns.yaml writes a manifest to start from.
+
 kubectl patch has three types.
 strategic is the default. Containers merge by name and Service ports merge by port. Built-in kinds only.
 merge replaces whole lists, so a container entry must repeat its image. null deletes a key.

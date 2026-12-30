@@ -2,6 +2,7 @@ import { dump, loadAll } from "js-yaml";
 import {
   NAMESPACED,
   type EditRequest,
+  type EditTarget,
   type ExecResult,
   type KubeObject,
   type OutLine,
@@ -11,15 +12,20 @@ import {
   findObject,
   labelsMatch,
   listObjects,
+  pluralOf,
 } from "./model.ts";
 import {
+  LAST_APPLIED,
   PATCH_TYPES,
   PatchError,
   type PatchType,
+  applyPatch,
   jsonPatch,
   mergePatch,
+  sameJson,
   strategicPatch,
   supportsStrategic,
+  validateObject,
   validatePatched,
 } from "./patch.ts";
 
@@ -42,8 +48,9 @@ const VALUE_FLAGS = new Set([
   "cert",
   "key",
   "from-file",
-  "dry-run",
 ]);
+
+type Flags = Record<string, string | boolean>;
 
 export function tokenize(input: string): string[] {
   const out: string[] = [];
@@ -102,8 +109,8 @@ function extractRedirect(argv: string[]): {
   return { argv: out, redirect };
 }
 
-function parseFlags(argv: string[]): { flags: Record<string, string | boolean>; pos: string[] } {
-  const flags: Record<string, string | boolean> = {};
+function parseFlags(argv: string[]): { flags: Flags; pos: string[] } {
+  const flags: Flags = {};
   const pos: string[] = [];
   const take = (key: string, value: string | boolean) => {
     if (key === "n") flags.namespace = value;
@@ -242,41 +249,79 @@ function assignClusterIP(shell: Shell, ctx: string, obj: KubeObject, prev?: Kube
   obj.spec = spec;
 }
 
-function upsert(shell: Shell, ctx: string, obj: KubeObject): "created" | "configured" {
-  const cluster = shell.world.clusters[ctx];
-  const ns = obj.metadata.namespace ?? "";
-  const idx = cluster.objects.findIndex(
-    (o) => o.kind === obj.kind && o.metadata.name === obj.metadata.name && (o.metadata.namespace ?? "") === ns,
-  );
-  if (idx === -1) {
-    assignClusterIP(shell, ctx, obj);
-    cluster.objects.push(obj);
-    return "created";
-  }
-  const prev = cluster.objects[idx];
-  if (obj.kind === "ConfigMap" || obj.kind === "Secret") {
-    obj.data = { ...(prev.data ?? {}), ...(obj.data ?? {}) };
-    if (obj.stringData || prev.stringData) {
-      obj.stringData = { ...(prev.stringData ?? {}), ...(obj.stringData ?? {}) };
-    }
-  }
-  obj.metadata = {
-    ...prev.metadata,
-    ...obj.metadata,
-    labels: { ...(prev.metadata.labels ?? {}), ...(obj.metadata.labels ?? {}) },
-    annotations: { ...(prev.metadata.annotations ?? {}), ...(obj.metadata.annotations ?? {}) },
-  };
-  assignClusterIP(shell, ctx, obj, prev);
-  cluster.objects[idx] = obj;
-  return "configured";
+/** Insert `next`, or put it in the place of `prev`. Validate before calling this. */
+function store(shell: Shell, ctx: string, next: KubeObject, prev?: KubeObject) {
+  assignClusterIP(shell, ctx, next, prev);
+  const { objects } = shell.world.clusters[ctx];
+  if (prev) objects[objects.indexOf(prev)] = next;
+  else objects.push(next);
 }
 
-function contextOf(shell: Shell, flags: Record<string, string | boolean>): string {
+const toBase64 = (text: string) =>
+  btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(""));
+const fromBase64 = (text: string) =>
+  new TextDecoder().decode(Uint8Array.from(atob(text), (char) => char.charCodeAt(0)));
+
+/** The lab keeps Secret values both ways: `data` like the API server, `stringData` for the grader. */
+function syncSecret(obj: KubeObject): KubeObject {
+  if (obj.kind !== "Secret" || (!obj.data && !obj.stringData)) return obj;
+  const values: Record<string, string> = {};
+  for (const [key, value] of Object.entries(obj.data ?? {})) {
+    try {
+      values[key] = fromBase64(value);
+    } catch {
+      throw new PatchError(
+        `Error from server (BadRequest): Secret in version "v1" cannot be handled as a Secret: illegal base64 data in data.${key}`,
+      );
+    }
+  }
+  Object.assign(values, obj.stringData);
+  const data = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, toBase64(value)]));
+  return { ...obj, data, stringData: values };
+}
+
+/** The object as the API server would return it. */
+function printable(obj: KubeObject): KubeObject {
+  if (obj.kind !== "Secret") return obj;
+  const { stringData: _, ...rest } = obj;
+  return rest as KubeObject;
+}
+
+const DRY_RUN_SUFFIX = { none: "", client: " (dry run)", server: " (server dry run)" };
+type DryRun = keyof typeof DRY_RUN_SUFFIX;
+
+/** Undefined when the value is not one kubectl accepts. */
+function dryRunMode(flags: Flags): DryRun | undefined {
+  const value = flags["dry-run"] ?? "none";
+  if (value === true || value === "true") return "client";
+  if (value === "false") return "none";
+  return Object.hasOwn(DRY_RUN_SUFFIX, value as string) ? (value as DryRun) : undefined;
+}
+
+/** What a command prints about an object it changed: the object with -o, else one result line. */
+function changed(flags: Flags, obj: KubeObject, message: string): OutLine[] {
+  if (flags.output === "yaml" || flags.output === "json" || flags.output === "name") {
+    return out(renderGet([printable(obj)], flags.output, obj.kind));
+  }
+  return out(`${message}${DRY_RUN_SUFFIX[dryRunMode(flags) ?? "none"]}`);
+}
+
+/** kubectl delete supports no output format but -o name. */
+function deleted(flags: Flags, label: string, message: string): OutLine[] {
+  return out(flags.output === "name" ? label : `${message}${DRY_RUN_SUFFIX[dryRunMode(flags) ?? "none"]}`);
+}
+
+function resourceOf(obj: KubeObject): string {
+  const group = obj.apiVersion.includes("/") ? `.${obj.apiVersion.split("/")[0]}` : "";
+  return `${pluralOf(obj.kind)}${group}`;
+}
+
+function contextOf(shell: Shell, flags: Flags): string {
   const ctx = typeof flags.context === "string" ? flags.context : shell.world.current;
   return ctx;
 }
 
-function nsOf(flags: Record<string, string | boolean>, fallback = "default"): string {
+function nsOf(flags: Flags, fallback = "default"): string {
   return typeof flags.namespace === "string" ? flags.namespace : fallback;
 }
 
@@ -298,22 +343,70 @@ function parseManifest(text: string): KubeObject[] {
   return objects;
 }
 
-function applyObjects(
+type FileCommand = "apply" | "create" | "replace";
+
+/** Apply, create or replace one manifest object. Throws PatchError when the server would refuse. */
+function submitObject(
   shell: Shell,
   ctx: string,
-  objects: KubeObject[],
-  flags: Record<string, string | boolean>,
+  cmd: FileCommand,
+  raw: KubeObject,
+  flags: Flags,
 ): OutLine[] {
-  if (!shell.world.clusters[ctx]) return err(`error: context ${ctx} not found`);
+  const manifest = syncSecret(structuredClone(raw));
+  if (NAMESPACED.has(manifest.kind)) manifest.metadata.namespace ||= nsOf(flags);
+  const { name, namespace } = manifest.metadata;
+  const live = findObject(shell.world, ctx, manifest.kind, namespace ?? "", name);
+  // With --dry-run=client kubectl never sends the object, so no server check can fail.
+  const checked = dryRunMode(flags) !== "client";
+  const source = flags.filename === "-" ? "STDIN" : String(flags.filename);
+  if (checked && cmd === "create" && live) {
+    throw new PatchError(
+      `Error from server (AlreadyExists): error when creating "${source}": ${resourceOf(manifest)} "${name}" already exists`,
+    );
+  }
+  if (checked && cmd === "replace" && !live) {
+    throw new PatchError(
+      `Error from server (NotFound): error when replacing "${source}": ${resourceOf(manifest)} "${name}" not found`,
+    );
+  }
+
+  const next = cmd === "apply" ? applyPatch(live, manifest) : manifest;
   const lines: OutLine[] = [];
-  for (const raw of objects) {
-    const obj = structuredClone(raw);
-    if (NAMESPACED.has(obj.kind)) {
-      if (!obj.metadata.namespace) obj.metadata.namespace = nsOf(flags);
+  if (checked && cmd === "apply" && live && live.metadata.annotations?.[LAST_APPLIED] === undefined) {
+    lines.push(
+      ...err(
+        `Warning: resource ${pluralOf(live.kind)}/${name} is missing the ${LAST_APPLIED} annotation which is required by kubectl apply. kubectl apply should only be used on resources created declaratively by either kubectl create --save-config or kubectl apply. The missing annotation will be patched automatically.`,
+      ),
+    );
+  }
+  if (checked) validateObject(next);
+
+  let verb = { apply: live ? "configured" : "created", create: "created", replace: "replaced" }[cmd];
+  if (checked && cmd === "apply" && live && sameJson(live, next)) verb = "unchanged";
+  store(shell, ctx, next, live);
+  const where = namespace ? ` -n ${namespace}` : "";
+  return [...lines, ...changed(flags, next, `${next.kind.toLowerCase()}/${name}${where} ${verb}`)];
+}
+
+function submitObjects(
+  shell: Shell,
+  ctx: string,
+  cmd: FileCommand,
+  objects: KubeObject[],
+  flags: Flags,
+): OutLine[] {
+  const lines: OutLine[] = [];
+  for (const obj of objects) {
+    try {
+      const printed = submitObject(shell, ctx, cmd, obj, flags);
+      if (flags.output === "yaml" && lines.some((line) => line.stream === "out")) lines.push(...out("---"));
+      lines.push(...printed);
+    } catch (e) {
+      // Like kubectl, carry on with the other objects in the file.
+      if (!(e instanceof PatchError)) throw e;
+      lines.push(...err(e.message));
     }
-    const verb = upsert(shell, ctx, obj);
-    const where = obj.metadata.namespace ? ` -n ${obj.metadata.namespace}` : "";
-    lines.push({ stream: "out", text: `${obj.kind.toLowerCase()}/${obj.metadata.name}${where} ${verb}` });
   }
   return lines;
 }
@@ -440,8 +533,9 @@ function describeObject(obj: KubeObject, clusterObjects: KubeObject[]): string {
     `Annotations:  ${
       obj.metadata.annotations
         ? Object.entries(obj.metadata.annotations)
+            .filter(([k]) => k !== LAST_APPLIED)
             .map(([k, v]) => `${k}=${v}`)
-            .join(",")
+            .join(",") || "<none>"
         : "<none>"
     }`,
   ];
@@ -479,8 +573,25 @@ function describeObject(obj: KubeObject, clusterObjects: KubeObject[]): string {
   return lines.join("\n");
 }
 
-function kubectl(shell: Shell, argv: string[], stdin: string | null): { lines: OutLine[]; edit?: EditRequest } {
+type KubectlResult = { lines: OutLine[]; edit?: EditRequest };
+
+const CHANGING_COMMANDS = new Set(["apply", "create", "replace", "delete", "patch", "label", "annotate"]);
+
+function kubectl(shell: Shell, argv: string[], stdin: string | null): KubectlResult {
   const { flags, pos } = parseFlags(argv.slice(1));
+  if (flags["dry-run"] === undefined) return runKubectl(shell, flags, pos, stdin);
+  if (!CHANGING_COMMANDS.has(pos[0])) return { lines: err("error: unknown flag: --dry-run") };
+  const mode = dryRunMode(flags);
+  if (!mode) {
+    return {
+      lines: err(`error: Invalid dry-run value (${flags["dry-run"]}). Must be "none", "server", or "client".`),
+    };
+  }
+  // A dry run works on a copy that is thrown away, so no command can store anything.
+  return runKubectl(mode === "none" ? shell : cloneShell(shell), flags, pos, stdin);
+}
+
+function runKubectl(shell: Shell, flags: Flags, pos: string[], stdin: string | null): KubectlResult {
   const ctx = contextOf(shell, flags);
   if (!shell.world.clusters[ctx]) return { lines: err(`error: no context exists with the name: "${ctx}"`) };
   const cmd = pos[0] ?? "";
@@ -548,14 +659,15 @@ function kubectl(shell: Shell, argv: string[], stdin: string | null): { lines: O
     return { lines: out("kubectl controls the CKNE lab clusters. Try: kubectl config get-contexts") };
   }
 
-  if (cmd === "create" && pos[1] === "namespace") {
+  if (cmd === "create" && (pos[1] === "namespace" || pos[1] === "ns")) {
     const name = pos[2];
     if (!name) return { lines: err("error: namespace name required") };
-    const verb = upsert(shell, ctx, { apiVersion: "v1", kind: "Namespace", metadata: { name } });
-    return { lines: out(`namespace/${name} ${verb}`) };
-  }
-  if (cmd === "create" && pos[1] === "ns") {
-    return kubectl(shell, ["kubectl", "create", "namespace", ...pos.slice(2), ...flagArgv(flags)], stdin);
+    if (dryRunMode(flags) !== "client" && findObject(shell.world, ctx, "Namespace", undefined, name)) {
+      return { lines: err(`Error from server (AlreadyExists): namespaces "${name}" already exists`) };
+    }
+    const obj: KubeObject = { apiVersion: "v1", kind: "Namespace", metadata: { name } };
+    store(shell, ctx, obj);
+    return { lines: changed(flags, obj, `namespace/${name} created`) };
   }
 
   if (cmd === "create" && pos[1] === "secret" && pos[2] === "tls") {
@@ -568,18 +680,18 @@ function kubectl(shell: Shell, argv: string[], stdin: string | null): { lines: O
     if (crt === undefined) return { lines: err(`error: open ${cert}: no such file`) };
     if (pem === undefined) return { lines: err(`error: open ${key}: no such file`) };
     const namespace = nsOf(flags);
-    if (findObject(shell.world, ctx, "Secret", namespace, name)) {
+    if (dryRunMode(flags) !== "client" && findObject(shell.world, ctx, "Secret", namespace, name)) {
       return { lines: err(`Error from server (AlreadyExists): secrets "${name}" already exists`) };
     }
-    upsert(shell, ctx, {
+    const obj = syncSecret({
       apiVersion: "v1",
       kind: "Secret",
       type: "kubernetes.io/tls",
       metadata: { name, namespace },
       stringData: { "tls.crt": crt, "tls.key": pem },
-      data: { "tls.crt": btoa(crt), "tls.key": btoa(pem) },
     });
-    return { lines: out(`secret/${name} created`) };
+    store(shell, ctx, obj);
+    return { lines: changed(flags, obj, `secret/${name} created`) };
   }
 
   const kindToken = pos[1] ?? "";
@@ -636,17 +748,13 @@ function kubectl(shell: Shell, argv: string[], stdin: string | null): { lines: O
                   (namespace === undefined || (o.metadata.namespace ?? "") === namespace)
                 ),
             );
-            lines.push({
-              stream: "out",
-              text:
-                cluster.objects.length === before
-                  ? `${obj.kind.toLowerCase()}/${obj.metadata.name} not found`
-                  : `${obj.kind.toLowerCase()}/${obj.metadata.name} deleted`,
-            });
+            const label = `${obj.kind.toLowerCase()}/${obj.metadata.name}`;
+            if (cluster.objects.length === before) lines.push(...out(`${label} not found`));
+            else lines.push(...deleted(flags, label, `${label} deleted`));
           }
           return { lines };
         }
-        return { lines: applyObjects(shell, ctx, objects, flags) };
+        return { lines: submitObjects(shell, ctx, cmd, objects, flags) };
       } catch (e) {
         return { lines: err(`error: ${e instanceof Error ? e.message : "could not parse manifest"}`) };
       }
@@ -669,7 +777,7 @@ function kubectl(shell: Shell, argv: string[], stdin: string | null): { lines: O
         ),
     );
     if (cluster.objects.length === before) return { lines: err(`Error from server (NotFound): ${kind.toLowerCase()}s "${name}" not found`) };
-    return { lines: out(`${kind.toLowerCase()} "${name}" deleted`) };
+    return { lines: deleted(flags, `${kind.toLowerCase()}/${name}`, `${kind.toLowerCase()} "${name}" deleted`) };
   }
 
   if (cmd === "patch") {
@@ -700,13 +808,11 @@ function kubectl(shell: Shell, argv: string[], stdin: string | null): { lines: O
       return { lines: err("error: patch must be JSON") };
     }
     try {
-      const applyPatch = { json: jsonPatch, merge: mergePatch, strategic: strategicPatch }[type];
-      const next = applyPatch(obj, patch);
-      validatePatched(obj, next);
-      assignClusterIP(shell, ctx, next, obj);
-      const { objects } = shell.world.clusters[ctx];
-      objects[objects.indexOf(obj)] = next;
-      return { lines: out(`${kind.toLowerCase()}/${name} patched`) };
+      const patchObject = { json: jsonPatch, merge: mergePatch, strategic: strategicPatch }[type];
+      const next = syncSecret(patchObject(printable(obj), patch));
+      if (dryRunMode(flags) !== "client") validatePatched(obj, next);
+      store(shell, ctx, next, obj);
+      return { lines: changed(flags, next, `${kind.toLowerCase()}/${name} patched`) };
     } catch (e) {
       if (e instanceof PatchError) return { lines: err(e.message) };
       throw e;
@@ -737,7 +843,7 @@ function kubectl(shell: Shell, argv: string[], stdin: string | null): { lines: O
       }
       bag[key] = value;
     }
-    return { lines: out(`${kind.toLowerCase()}/${name} ${cmd === "label" ? "labeled" : "annotated"}`) };
+    return { lines: changed(flags, obj, `${kind.toLowerCase()}/${name} ${cmd === "label" ? "labeled" : "annotated"}`) };
   }
 
   if (cmd === "edit") {
@@ -749,20 +855,16 @@ function kubectl(shell: Shell, argv: string[], stdin: string | null): { lines: O
     if (!obj) return { lines: err(`Error from server (NotFound): ${kind.toLowerCase()}s "${name}" not found`) };
     return {
       lines: [],
-      edit: { title: `edit ${kind.toLowerCase()}/${name}`, content: yamlDump(obj), mode: "apply" },
+      edit: {
+        title: `edit ${kind.toLowerCase()}/${name}`,
+        content: yamlDump(printable(obj)),
+        mode: "apply",
+        target: { context: ctx, kind, namespace, name },
+      },
     };
   }
 
   return { lines: err(`error: unknown command "${cmd}". This lab supports get, describe, apply, delete, patch, label, annotate, edit, create, config.`) };
-}
-
-function flagArgv(flags: Record<string, string | boolean>): string[] {
-  const argv: string[] = [];
-  for (const [key, value] of Object.entries(flags)) {
-    if (value === true) argv.push(`--${key}`);
-    else if (typeof value === "string") argv.push(`--${key}=${value}`);
-  }
-  return argv;
 }
 
 function runArgv(
@@ -1026,4 +1128,34 @@ export function writeEditedFile(shell: Shell, path: string, content: string): Sh
   const next = cloneShell(shell);
   next.world.files[path] = content.endsWith("\n") ? content : `${content}\n`;
   return next;
+}
+
+/**
+ * Save what `kubectl edit` opened. A rejected edit changes nothing and comes back as a new edit
+ * request, with the error as comments above the text, the way kubectl reopens the editor.
+ */
+export function saveEdit(shell: Shell, target: EditTarget, title: string, text: string): ExecResult {
+  const { context, kind, namespace, name } = target;
+  const live = findObject(shell.world, context, kind, namespace, name);
+  if (!live) return { shell, lines: err(`Error from server (NotFound): ${pluralOf(kind)} "${name}" not found`) };
+  const body = text.replace(/^(#.*(\n|$))+/, "");
+  const reopen = (message: string): ExecResult => ({
+    shell,
+    lines: err(message),
+    edit: { title, content: `${message.replace(/^/gm, "# ")}\n#\n${body}`, mode: "apply", target },
+  });
+  try {
+    const objects = parseManifest(body);
+    if (objects.length === 0) return { shell, lines: err("Edit cancelled, saved file was empty.") };
+    if (objects.length > 1) return reopen("error: the edited file must hold exactly one object");
+    if (sameJson(objects[0], printable(live))) return { shell, lines: out("Edit cancelled, no changes made.") };
+    const edited = syncSecret(objects[0]);
+    validatePatched(live, edited);
+    const next = cloneShell(shell);
+    store(next, context, edited, findObject(next.world, context, kind, namespace, name));
+    return { shell: next, lines: out(`${kind.toLowerCase()}/${name} edited`) };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "could not parse manifest";
+    return reopen(e instanceof PatchError ? message : `error: ${message}`);
+  }
 }

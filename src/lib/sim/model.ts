@@ -44,12 +44,18 @@ export type Shell = {
 
 export type OutLine = { stream: "out" | "err"; text: string };
 
-export type EditRequest = {
-  title: string;
-  content: string;
-  mode: "file" | "apply";
-  path?: string;
+/** The object `kubectl edit` opened, so that saving never lands on another one. */
+export type EditTarget = {
+  context: string;
+  kind: string;
+  namespace: string | undefined;
+  name: string;
 };
+
+export type EditRequest = { title: string; content: string } & (
+  | { mode: "file"; path: string }
+  | { mode: "apply"; target: EditTarget }
+);
 
 export type ExecResult = {
   shell: Shell;
@@ -79,6 +85,15 @@ export const NAMESPACED = new Set([
   "DaemonSet",
   "StatefulSet",
   "ReplicaSet",
+  "Job",
+  "CronJob",
+  "Ingress",
+  "ServiceAccount",
+  "Role",
+  "RoleBinding",
+  "PersistentVolumeClaim",
+  "PodDisruptionBudget",
+  "HorizontalPodAutoscaler",
 ]);
 
 const KIND_ALIAS: Record<string, string> = {
@@ -110,7 +125,9 @@ const KIND_ALIAS: Record<string, string> = {
   gw: "Gateway",
   gateway: "Gateway",
   gateways: "Gateway",
+  gc: "GatewayClass",
   gatewayclass: "GatewayClass",
+  gatewayclasses: "GatewayClass",
   httproute: "HTTPRoute",
   httproutes: "HTTPRoute",
   no: "Node",
@@ -124,10 +141,15 @@ const KIND_ALIAS: Record<string, string> = {
   networkattachmentdefinition: "NetworkAttachmentDefinition",
   networkattachmentdefinitions: "NetworkAttachmentDefinition",
   ciliumegressgatewaypolicy: "CiliumEgressGatewayPolicy",
+  ciliumegressgatewaypolicies: "CiliumEgressGatewayPolicy",
   ciliumbgpclusterconfig: "CiliumBGPClusterConfig",
+  ciliumbgpclusterconfigs: "CiliumBGPClusterConfig",
   ciliumbgppeerconfig: "CiliumBGPPeerConfig",
+  ciliumbgppeerconfigs: "CiliumBGPPeerConfig",
   ciliumbgpadvertisement: "CiliumBGPAdvertisement",
+  ciliumbgpadvertisements: "CiliumBGPAdvertisement",
   ciliumloadbalancerippool: "CiliumLoadBalancerIPPool",
+  ciliumloadbalancerippools: "CiliumLoadBalancerIPPool",
   ippoolloadbalancer: "CiliumLoadBalancerIPPool",
   ciliumnode: "CiliumNode",
   ciliumnodes: "CiliumNode",
@@ -136,19 +158,70 @@ const KIND_ALIAS: Record<string, string> = {
   serviceexport: "ServiceExport",
   serviceexports: "ServiceExport",
   serviceimport: "ServiceImport",
+  serviceimports: "ServiceImport",
   peerauthentication: "PeerAuthentication",
+  peerauthentications: "PeerAuthentication",
   pa: "PeerAuthentication",
   authorizationpolicy: "AuthorizationPolicy",
   authorizationpolicies: "AuthorizationPolicy",
   ds: "DaemonSet",
   daemonset: "DaemonSet",
+  daemonsets: "DaemonSet",
   sts: "StatefulSet",
   statefulset: "StatefulSet",
+  statefulsets: "StatefulSet",
+  rs: "ReplicaSet",
+  replicaset: "ReplicaSet",
+  replicasets: "ReplicaSet",
+  job: "Job",
+  jobs: "Job",
+  cj: "CronJob",
+  cronjob: "CronJob",
+  cronjobs: "CronJob",
+  ing: "Ingress",
+  ingress: "Ingress",
+  ingresses: "Ingress",
+  ingressclass: "IngressClass",
+  ingressclasses: "IngressClass",
+  sa: "ServiceAccount",
+  serviceaccount: "ServiceAccount",
+  serviceaccounts: "ServiceAccount",
+  role: "Role",
+  roles: "Role",
+  rolebinding: "RoleBinding",
+  rolebindings: "RoleBinding",
+  clusterrole: "ClusterRole",
+  clusterroles: "ClusterRole",
+  clusterrolebinding: "ClusterRoleBinding",
+  clusterrolebindings: "ClusterRoleBinding",
+  pv: "PersistentVolume",
+  persistentvolume: "PersistentVolume",
+  persistentvolumes: "PersistentVolume",
+  pvc: "PersistentVolumeClaim",
+  persistentvolumeclaim: "PersistentVolumeClaim",
+  persistentvolumeclaims: "PersistentVolumeClaim",
+  pdb: "PodDisruptionBudget",
+  poddisruptionbudget: "PodDisruptionBudget",
+  poddisruptionbudgets: "PodDisruptionBudget",
+  hpa: "HorizontalPodAutoscaler",
+  horizontalpodautoscaler: "HorizontalPodAutoscaler",
+  horizontalpodautoscalers: "HorizontalPodAutoscaler",
+  sc: "StorageClass",
+  storageclass: "StorageClass",
+  storageclasses: "StorageClass",
 };
 
 export function canonicalKind(raw: string): string {
   const head = raw.split("/")[0]?.split(".")[0] ?? raw;
   return KIND_ALIAS[head.toLowerCase()] ?? raw;
+}
+
+/** The plural the API server uses in messages, such as `deployments` or `gatewayclasses`. */
+export function pluralOf(kind: string): string {
+  const name = kind.toLowerCase();
+  if (name === "endpoints") return name;
+  if (/[^aeiou]y$/.test(name)) return `${name.slice(0, -1)}ies`;
+  return name.endsWith("s") ? `${name}es` : `${name}s`;
 }
 
 export function cloneShell(shell: Shell): Shell {

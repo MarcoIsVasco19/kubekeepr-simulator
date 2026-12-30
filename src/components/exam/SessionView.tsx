@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
-import { applyManifestText, execLine, execScript, interrupt, promptFor, writeEditedFile } from "@/lib/sim/engine";
+import { execLine, execScript, interrupt, promptFor, saveEdit, writeEditedFile } from "@/lib/sim/engine";
 import type { EditRequest } from "@/lib/sim/model";
 import { docs } from "@/lib/exam/docs";
 import { DOMAINS, questions } from "@/lib/exam/questions";
@@ -84,19 +84,22 @@ export function SessionView({ session, grading }: { session: Session; grading: G
   function saveEditor(text: string) {
     const current = useExam.getState().session;
     if (!current || !editor || locked) return;
-    if (editor.mode === "file" && editor.path) {
+    if (editor.mode === "file") {
       update((state) => ({
         ...state,
-        shell: writeEditedFile(state.shell, editor.path!, text),
+        shell: writeEditedFile(state.shell, editor.path, text),
         scroll: pushLine(state.scroll, { stream: "out", text: `wrote ${editor.path}` }),
       }));
     } else {
-      const result = applyManifestText(current.shell, text);
+      const result = saveEdit(current.shell, editor.target, editor.title, text);
       update((state) => ({
         ...state,
         shell: result.shell,
         scroll: [...state.scroll, ...(result.lines.filter((line) => line.text) as Line[])].slice(-500),
       }));
+      // A rejected edit comes back with its error, so the text is not lost.
+      setEditor(result.edit ?? null);
+      return;
     }
     setEditor(null);
   }
