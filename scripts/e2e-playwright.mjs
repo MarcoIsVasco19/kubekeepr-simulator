@@ -82,6 +82,10 @@ function assertNoSecrets(bodies) {
 
 async function runSim(page) {
   await startSession(page, "sim", "practice");
+  const doc = page.getByTestId("task-header").getByRole("link", { name: "ippool", exact: true });
+  const href = await doc.getAttribute("href");
+  if (!href?.startsWith("https://docs.tigera.io/calico/")) fail(`the ippool link goes to ${href}`);
+  if ((await doc.getAttribute("target")) !== "_blank") fail("a documentation link would leave the session");
   await page.getByLabel("Command").fill("kubectl get nodes");
   await page.getByLabel("Command").press("Enter");
   await page.getByText("node1").first().waitFor();
@@ -201,11 +205,36 @@ async function typeOnDesktop(page) {
   if (pasted !== "ssh ckne1") fail(`typing and pasting on the desktop gave ${JSON.stringify(pasted)}`);
 }
 
+/** Open two of a task's links. The second has to reach the Firefox that the first one started. */
+async function openDocsOnDesktop(page) {
+  const visited = `
+import glob, shutil, sqlite3, sys
+for path in glob.glob("/home/candidate/**/places.sqlite", recursive=True, include_hidden=True):
+    for suffix in ("", "-wal"):
+        try: shutil.copy(path + suffix, "/tmp/e2e-places.sqlite" + suffix)
+        except FileNotFoundError: pass
+    for (url,) in sqlite3.connect("/tmp/e2e-places.sqlite").execute("select url from moz_places"): print(url)
+`;
+  for (const name of ["ippool", "overlay-networking"]) {
+    const link = page.getByTestId("task-header").getByRole("link", { name, exact: true });
+    const url = await link.getAttribute("href");
+    await link.click();
+    await page.getByText("Opened in Firefox on the desktop").waitFor();
+    let seen = "";
+    for (let i = 0; i < 40 && !seen.split("\n").includes(url); i += 1) {
+      await page.waitForTimeout(1_000);
+      seen = onDesktop("python3", "-c", visited);
+    }
+    if (!seen.split("\n").includes(url)) fail(`Firefox on the desktop did not open ${url}. It has: ${seen}`);
+  }
+}
+
 async function runDesktop(page) {
   await startSession(page, "desktop", "exam");
   await waitForDesktop(page, "connected");
   if (await page.getByText("Show the solution").count()) fail("exam mode offered a solution before the end");
   await typeOnDesktop(page);
+  await openDocsOnDesktop(page);
   await page.screenshot({ path: join(OUT, "desktop.png") });
 
   // Compose is slower to stop the container than the page is to notice.

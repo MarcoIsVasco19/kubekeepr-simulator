@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { questions } from "./questions.ts";
+import { NAMESPACES_URL, questions } from "./questions.ts";
 import { copySpans, taskText } from "./task-text.ts";
 
 const copied = (text: string) =>
@@ -45,4 +46,19 @@ test("names copy without the punctuation around them, and prose does not copy", 
   ]);
   assert.deepEqual(copied("- one HTTP listener named http, port 80"), ["http"]);
   assert.deepEqual(copied("Pod must be multi-homed. Do not recreate it with a new name."), []);
+});
+
+test("every task links to documentation that the desktop's Firefox allows", () => {
+  const file = new URL("../../../exam/desktop/etc/firefox/policies/policies.json", import.meta.url);
+  const allowed: string[] = JSON.parse(readFileSync(file, "utf8")).policies.WebsiteFilter.Exceptions;
+  const opens = (url: string) =>
+    url.startsWith("https://") &&
+    allowed.some((rule) => (rule.endsWith("*") ? url.startsWith(rule.slice(0, -1)) : url === rule));
+  assert.ok(opens(NAMESPACES_URL));
+  for (const { id, concepts, namespaces, prompt } of questions) {
+    assert.ok(concepts.length >= 1 && concepts.length <= 3, id);
+    for (const { url } of concepts) assert.ok(opens(url), `${id}: ${url}`);
+    for (const name of namespaces) assert.ok(prompt.includes(name), `${id}: ${name}`);
+    assert.equal(prompt.includes("Docs:"), false, id);
+  }
 });
