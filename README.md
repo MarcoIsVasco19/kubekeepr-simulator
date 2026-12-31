@@ -19,6 +19,10 @@ KubeKeepr is an unofficial practice simulator for CNCF Kubernetes certification 
 | CKAD — Certified Kubernetes Application Developer | Coming soon |
 | CKS — Certified Kubernetes Security Specialist | Coming soon |
 
+## Why KubeKeepr
+
+KubeKeepr started with a Kubestronaut preparing for the CKNE who wanted a reliable way to practice on real clusters, without paying for yet another study platform. So he built one. It's free and open source, so anyone in the community can use it to skill up for their Kubernetes exams, and [contributions are welcome](CONTRIBUTING.md).
+
 ## Quick start
 
 You need [Node 22+](https://nodejs.org/en/download), [Git](https://git-scm.com/downloads), [Docker](https://docs.docker.com/get-docker/) with about 8 GB of memory, [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) and [kubectl](https://kubernetes.io/docs/tasks/tools/), on macOS or Linux. Windows through WSL2 is untested.
