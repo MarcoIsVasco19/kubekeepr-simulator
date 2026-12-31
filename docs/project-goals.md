@@ -10,7 +10,7 @@ Kubernetes engineers can prepare for CNCF Kubernetes certification exams with re
 
 Baselines are only what has actually been observed; targets and dates are proposals:
 
-- Grader correctness on both backends: official solutions score 100/100 and a fresh seed scores 0/100, checked in CI. Baseline: the browser sim passes in solve.test.ts; local mode is checked by `npm run e2e:ci`. Target: both backends checked in CI by 31 Jan 2027.
+- Grader correctness on both backends: official solutions score 100/100 and a fresh seed scores 0/100, checked in CI. Baseline: the browser sim passes in solve.test.ts; local mode is checked by the kind E2E (`npm run e2e:ci`) on pull requests labelled `e2e`, nightly on `main`, and when started by hand. Target: both backends checked in CI by 31 Jan 2027.
 - Time from clone to first local grade on a laptop. Baseline: unknown, to be measured in the first kind smoke run. Target: 10 minutes or less with kind.
 - Health of main: 95% or more of CI runs green over a rolling 30 days. Baseline: CI runs on every pull request and on pushes to `main`.
 - Community: completed exam sessions and merged external PRs. Baseline: 0. Targets set after launch. Stars are deliberately excluded as a vanity metric.
