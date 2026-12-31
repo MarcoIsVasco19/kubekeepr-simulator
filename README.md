@@ -2,6 +2,8 @@
 
 KubeKeepr is an unofficial practice simulator for CNCF Kubernetes certification exams. The CKNE track is available now: 20 weighted tasks, two clusters and a two-hour clock. CKA, CKAD and CKS tracks are coming soon.
 
+Website: [kubekeepr.dev](https://kubekeepr.dev)
+
 ![A task on the left and the remote exam desktop on the right](docs/images/exam-desktop.png)
 
 - **Exam-like desktop:** a remote Linux desktop beside the tasks, with SSH to the exam host.
