@@ -109,7 +109,7 @@ test("platform chrome overwrites share-card metas and always sets og:title", () 
     '<html><head><title>Hello World</title><meta property="og:title" content="Old"><meta name="twitter:card" content="summary"></head></html>';
   const out = injectGrokPwaHead(html, { appName: "Wild Race" });
   assert.match(out, /name="twitter:card" content="summary_large_image"/);
-  assert.match(out, /property="og:title" content="CKNE Lab"/);
+  assert.match(out, /property="og:title" content="KubeKeepr"/);
   assert.doesNotMatch(out, /content="Old"/);
   assert.doesNotMatch(out, /content="summary"/);
   assert.equal(out.split('name="twitter:card"').length - 1, 1);
@@ -254,7 +254,7 @@ test("published grok.me slug is still a title fallback", () => {
   assert.match(out, /property="og:title" content="Wild Race"/);
 });
 
-test("site.json title CKNE Lab wins over the host slug", () => {
+test("site.json title KubeKeepr wins over the host slug", () => {
   const out = injectGrokPwaHead("<html><head></head></html>", {
     host: "wild-race.grok.me",
   });
@@ -373,7 +373,7 @@ test("document title entities are not double-escaped on og:title", () => {
   assert.doesNotMatch(out, /Cats &amp;amp; Dogs/);
 });
 
-test("workspace site.json sets og:title to CKNE Lab", () => {
+test("workspace site.json sets og:title to KubeKeepr", () => {
   const site = JSON.parse(readFileSync(join(TEMPLATE_ROOT, "src/lib/og/site.json"), "utf8"));
   assert.equal(site.title, APP_TITLE);
   const out = injectGrokPwaHead("<html><head><title>Cats &amp; Dogs</title></head></html>");
@@ -468,9 +468,9 @@ test("uses the app name in the injected title tag", () => {
   assert.match(out, /apple-mobile-web-app-title" content="Wild Race"/);
 });
 
-test("workspace site.json sets the injected app title to CKNE Lab", () => {
+test("workspace site.json sets the injected app title to KubeKeepr", () => {
   const out = injectGrokPwaHead("<html><head></head></html>", { appName: "Wild Race" });
-  assert.match(out, /apple-mobile-web-app-title" content="CKNE Lab"/);
+  assert.match(out, /apple-mobile-web-app-title" content="KubeKeepr"/);
 });
 
 test("streaming injector handles </head> split across chunks", () => {

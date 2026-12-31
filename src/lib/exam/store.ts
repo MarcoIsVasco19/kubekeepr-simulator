@@ -64,7 +64,7 @@ export const useExam = create<Store>()(
                 text:
                   isLive(runtime)
                     ? "Local clusters. Contexts cluster1 and cluster2. Evidence: local/workspace/opt/course.\nUse Check my cluster to grade the live objects."
-                    : "CKNE lab workstation. k is kubectl. Contexts: cluster1, cluster2.\nEvidence for each task is under /opt/course/. Type help.",
+                    : "KubeKeepr CKNE workstation. k is kubectl. Contexts: cluster1, cluster2.\nEvidence for each task is under /opt/course/. Type help.",
               },
             ],
             shell: createShell(),

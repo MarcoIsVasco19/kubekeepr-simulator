@@ -287,7 +287,7 @@ export function createShell(): Shell {
         cluster2: { objects: cluster2Objects, ipSeq: 10 },
       },
       files: {
-        "/opt/course/README.txt": `CKNE Lab workstation
+        "/opt/course/README.txt": `KubeKeepr CKNE workstation
 
 kubectl is installed. k is aliased to kubectl.
 Contexts: cluster1 (current), cluster2.

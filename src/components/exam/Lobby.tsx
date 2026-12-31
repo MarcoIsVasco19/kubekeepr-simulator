@@ -94,7 +94,7 @@ export function Lobby() {
     <div className="min-h-screen bg-paper text-ink">
       <header className="border-b border-steel bg-steel text-chrome-fg">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 md:px-8">
-          <p className="font-mono text-sm tracking-wide">CKNE Lab</p>
+          <p className="font-mono text-sm tracking-wide">KubeKeepr</p>
           <p className="text-xs text-term-dim">unofficial · curriculum-aligned</p>
         </div>
       </header>

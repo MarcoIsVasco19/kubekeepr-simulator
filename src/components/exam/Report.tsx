@@ -16,7 +16,7 @@ export function Report({ session, grades, score }: { session: Session; grades: C
   return (
     <div className="min-h-screen bg-paper text-ink">
       <header className="bg-steel px-4 py-3 text-chrome-fg">
-        <p className="font-mono text-sm">CKNE Lab · {session.mode === "exam" ? "exam" : "practice"} report</p>
+        <p className="font-mono text-sm">KubeKeepr · {session.mode === "exam" ? "exam" : "practice"} report</p>
       </header>
       <main className="mx-auto max-w-3xl px-4 py-8">
         <p className="font-mono text-xs tracking-widest text-muted">SCORE</p>

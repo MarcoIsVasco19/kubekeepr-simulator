@@ -3,7 +3,7 @@ import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import appCss from "../styles.css?url";
 
-const APP_NAME = "CKNE Lab";
+const APP_NAME = "KubeKeepr";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -14,7 +14,7 @@ export const Route = createRootRoute({
       {
         name: "description",
         content:
-          "A 20-task, 120-minute practice lab for the Certified Kubernetes Network Engineer exam.",
+          "Unofficial practice simulator for CNCF Kubernetes exams. The CKNE track is available now.",
       },
       { name: "theme-color", content: "#1e2a32" },
     ],

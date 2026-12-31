@@ -41,7 +41,7 @@ export function gradeWorld(world: World): GradeReport {
 
 export function formatReport(report: GradeReport): string {
   const lines = [
-    "CKNE Lab · local clusters",
+    "KubeKeepr · local clusters",
     "Evidence files: local/workspace/opt/course  (simulator path /opt/course)",
     `Score ${report.score}/100 · ${report.passed ? "pass mark reached" : `below the ${report.passMark} pass mark`}`,
     "",
