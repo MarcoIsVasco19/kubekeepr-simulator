@@ -30,6 +30,8 @@ k get nodes
 | `npm run exam:down` | Stops the desktop and keeps the clusters. |
 | `npm run exam:down -- --clusters` | Also deletes both clusters. |
 
+To stop the app or remove the lab, see [Stop and clean up](../README.md#stop-and-clean-up).
+
 Starting a session in the page does not reset the clusters. Run `npm run exam:reset` before a new attempt.
 
 ## Security

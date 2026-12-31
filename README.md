@@ -69,6 +69,44 @@ Run these in the `kubekeepr-simulator` folder.
 | `npm run exam:down` | Stop the desktop; add `-- --clusters` to delete the clusters too |
 | `npm run grade` | Grade the clusters from the terminal |
 
+## Stop and clean up
+
+Run these in the `kubekeepr-simulator` folder.
+
+Stop the exam desktop and keep the clusters:
+
+```bash
+npm run exam:down
+```
+
+To delete the clusters too:
+
+```bash
+npm run exam:down -- --clusters
+```
+
+For [local clusters](docs/local-clusters.md), delete them with `npm run local:down`. If you started them with minikube, use `npm run local:down -- --provider minikube`.
+
+The installer and `npm run dev` start the web app in the foreground on <http://localhost:8080>. Stop it with Ctrl+C in that terminal.
+
+To remove everything, delete the clusters first, then the folder. If you used minikube, run `npm run local:down -- --provider minikube` as well.
+
+```bash
+npm run exam:down -- --clusters
+cd ..
+rm -rf kubekeepr-simulator
+```
+
+The desktop password and SSH keys live in `local/exam/` inside that folder. Docker still has the images the lab built or pulled: `ckne-exam-desktop` and `ckne-exam-host` (built), `ubuntu:noble` (pulled by those builds), and `kindest/node` (pulled by kind; the tag depends on your kind version).
+
+```bash
+docker image rm ckne-exam-desktop ckne-exam-host ubuntu:noble
+docker image ls kindest/node
+docker image rm kindest/node:TAG
+```
+
+Replace `TAG` with the tag from `docker image ls`.
+
 ## Documentation
 
 **Using the lab**
