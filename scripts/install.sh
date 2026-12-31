@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Set up CKNE Lab and start it. Works from a clone, or piped into bash, in which
+# Set up KubeKeepr and start it. Works from a clone, or piped into bash, in which
 # case it clones into ./kubekeepr-simulator first. Installs npm packages only: missing
 # system tools are listed, never installed. Keep it compatible with bash 3.2.
 set -euo pipefail
@@ -60,7 +60,7 @@ check_tools() {
   printf '  - %s\n' "${missing[@]}" >&2
   echo "Install these and run this script again." >&2
   if [[ "$simulator" == false ]]; then
-    echo "To practise without Docker and Kubernetes tools, add --simulator." >&2
+    echo "To practice without Docker and Kubernetes tools, add --simulator." >&2
   fi
   return 1
 }
@@ -83,7 +83,7 @@ check_port() {
     };
     tryNext(["0.0.0.0", "127.0.0.1", "::1"]);
   ' && return 0
-  echo "Port 8080 is in use. If CKNE Lab is already running, open http://localhost:8080." >&2
+  echo "Port 8080 is in use. If KubeKeepr is already running, open http://localhost:8080." >&2
   echo "Otherwise stop whatever uses that port and run this script again." >&2
   return 1
 }
@@ -105,7 +105,7 @@ main() {
     if is_project "$root"; then
       echo "Using the existing copy in ${root} (not updated)"
     elif [[ -e "$root" ]]; then
-      echo "${root} exists, but is not CKNE Lab. Move it or run this from another folder." >&2
+      echo "${root} exists, but is not KubeKeepr. Move it or run this from another folder." >&2
       return 1
     else
       cloning=true

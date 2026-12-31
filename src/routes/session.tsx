@@ -20,7 +20,7 @@ function SessionRoute() {
       <main className="flex h-screen flex-col items-center justify-center gap-4 bg-paper px-6 text-center">
         <p className="text-lg">No session is in progress.</p>
         <Link to="/" className="bg-signal px-4 py-3 font-semibold text-signal-ink">
-          Back to CKNE Lab
+          Back to KubeKeepr
         </Link>
       </main>
     );

@@ -1,6 +1,6 @@
-# CKNE Lab
+# KubeKeepr
 
-Unofficial practice lab for the Certified Kubernetes Network Engineer (CKNE) performance exam: 20 weighted tasks, two clusters and a two-hour clock.
+KubeKeepr is an unofficial practice simulator for CNCF Kubernetes certification exams. The CKNE track is available now: 20 weighted tasks, two clusters and a two-hour clock. CKA, CKAD and CKS tracks are coming soon.
 
 ![A task on the left and the remote exam desktop on the right](docs/images/exam-desktop.png)
 
@@ -9,6 +9,19 @@ Unofficial practice lab for the Certified Kubernetes Network Engineer (CKNE) per
 - **Automatic grading:** a task scores only when every check passes. The pass mark is 66/100.
 - **Exam or practice:** race the clock, or work untimed and grade one task at a time.
 - **No-Docker option:** the same tasks in a browser simulator.
+
+## Exams
+
+| Exam | Status |
+| --- | --- |
+| CKNE — Certified Kubernetes Network Engineer | Available |
+| CKA — Certified Kubernetes Administrator | Coming soon |
+| CKAD — Certified Kubernetes Application Developer | Coming soon |
+| CKS — Certified Kubernetes Security Specialist | Coming soon |
+
+## Why KubeKeepr
+
+KubeKeepr started with a Kubestronaut preparing for the CKNE who wanted a reliable way to practice on real clusters, without paying for yet another study platform. So he built one. It's free and open source, so anyone in the community can use it to skill up for their Kubernetes exams, and [contributions are welcome](CONTRIBUTING.md).
 
 ## Quick start
 
@@ -71,7 +84,7 @@ Run these in the `kubekeepr-simulator` folder.
 
 ## Disclaimer
 
-CKNE Lab is not affiliated with the CNCF or the Linux Foundation, and passing here does not guarantee passing the exam. The tasks are original scenarios based on the public CKNE curriculum, not questions from the real exam.
+KubeKeepr is not affiliated with the CNCF or the Linux Foundation. Kubernetes, CKNE, CKA, CKAD, CKS and related names are trademarks of their owners. Passing here does not guarantee passing any exam. CKNE tasks are original scenarios based on the public CKNE curriculum, not questions from the real exam.
 
 ## License
 

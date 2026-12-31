@@ -656,7 +656,7 @@ function runKubectl(shell: Shell, flags: Flags, pos: string[], stdin: string | n
   }
 
   if (!cmd || cmd === "help") {
-    return { lines: out("kubectl controls the CKNE lab clusters. Try: kubectl config get-contexts") };
+    return { lines: out("kubectl controls the CKNE track clusters. Try: kubectl config get-contexts") };
   }
 
   if (cmd === "create" && (pos[1] === "namespace" || pos[1] === "ns")) {

@@ -140,7 +140,7 @@ export function SessionView({ session, grading }: { session: Session; grading: G
     <div className="flex h-screen min-w-0 flex-col overflow-hidden bg-paper text-ink">
       <header className="flex items-center gap-3 bg-steel px-3 py-2 text-chrome-fg">
         <Link to="/" className="hidden font-mono text-sm sm:inline">
-          CKNE Lab
+          KubeKeepr
         </Link>
         <p className="font-mono text-xs uppercase tracking-wider text-term-dim">
           {session.mode === "exam" ? "Exam" : "Practice"}

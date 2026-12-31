@@ -59,7 +59,7 @@ export function DesktopSession({ session, grading }: { session: Session; grading
     <div className="flex h-screen min-w-0 flex-col overflow-hidden bg-paper text-ink">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 bg-steel px-3 py-2 text-chrome-fg">
         <Link to="/" className="hidden font-mono text-sm md:inline">
-          CKNE Lab
+          KubeKeepr
         </Link>
         <p className="mr-auto font-mono text-xs uppercase tracking-wider text-term-dim lg:mr-0">{exam ? "Exam" : "Practice"}</p>
         <nav className="order-last flex w-full min-w-0 items-center gap-1 lg:order-none lg:w-auto lg:flex-1" aria-label="Tasks">

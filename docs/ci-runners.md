@@ -21,7 +21,7 @@ protection is to have no such runner.
 - The job that suggests the E2E skips forks, because their token cannot write
   labels.
 
-Set these under **Settings → Actions → General** once the repository is public:
+Set these under **Settings → Actions → General**:
 
 - **Approval for running fork pull request workflows from contributors:** Require
   approval for all external contributors.
@@ -48,7 +48,5 @@ setting and runs with this repository's secrets.
 
 ## Require the Quality gate before merging
 
-GitHub offers branch rules for private repositories only on a paid plan. Once the
-repository is public, add a ruleset for `main` that requires the status check
-**Quality gate**. Do not require the E2E jobs: they are skipped on most pull
-requests.
+Add a ruleset for `main` that requires the status check **Quality gate**. Do not
+require the E2E jobs: they are skipped on most pull requests.

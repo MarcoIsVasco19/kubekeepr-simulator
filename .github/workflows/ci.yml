@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   # Every job runs on a GitHub-hosted runner, forks included. Never point a job
-  # at a self-hosted runner: this repository is meant to be public.
+  # at a self-hosted runner: this repository is public.
   # One job on purpose: parallel jobs would only repeat the setup.
   quality-gate:
     name: Quality gate

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Browser checks for CKNE Lab. Same script locally and in CI.
+ * Browser checks for KubeKeepr. Same script locally and in CI.
  *
  *   BASE_URL=http://127.0.0.1:<port> node scripts/e2e-playwright.mjs
  *
@@ -96,7 +96,7 @@ async function runSim(page) {
 async function runAppSuite(page) {
   await runSim(page);
 
-  await page.getByRole("link", { name: "CKNE Lab" }).click();
+  await page.getByRole("link", { name: "KubeKeepr" }).click();
   await page.getByRole("button", { name: "Local clusters" }).click();
   await page.getByRole("button", { name: "Practice, untimed" }).click();
   await checkCluster(page);
